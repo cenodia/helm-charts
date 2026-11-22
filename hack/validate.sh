@@ -66,12 +66,19 @@ for combo in "${combos[@]}"; do
 done
 
 # Guards that must refuse a render.
+# expect_failure DESCRIPTION PATTERN ARGS...: the render must fail AND say PATTERN, so a guard
+# test cannot pass because of an unrelated error.
 expect_failure() {
-  local description="$1"
-  shift
+  local description="$1" pattern="$2"
+  shift 2
   echo "== must fail: $description"
-  if helm template "$release" "$chart" "$@" >/dev/null 2>&1; then
+  local err
+  if err="$(helm template "$release" "$chart" "$@" 2>&1 >/dev/null)"; then
     echo "   rendered without error, but it must be refused" >&2
+    failed=1
+  elif ! grep -qF -- "$pattern" <<<"$err"; then
+    echo "   failed, but not with the expected message (${pattern}):" >&2
+    echo "$err" | head -3 >&2
     failed=1
   fi
 }
@@ -85,20 +92,21 @@ expect_success() {
 }
 
 # `lookup` cannot work under Argo CD: generating secrets there would change them on every sync.
-expect_failure "generated secrets under Argo CD" --api-versions argoproj.io/v1alpha1
+expect_failure "generated secrets under Argo CD" "looks like an Argo CD render" --api-versions argoproj.io/v1alpha1
 expect_success "generated secrets under Argo CD with secrets.allowGenerated" \
   --api-versions argoproj.io/v1alpha1 --set secrets.allowGenerated=true
 expect_success "existing secrets under Argo CD" \
   --api-versions argoproj.io/v1alpha1 -f "$chart/ci/existing-secrets-values.yaml"
 # An upgrade that cannot find the generated Secret must not draw new keys.
-expect_failure "an upgrade that cannot find the generated secrets" --is-upgrade
+expect_failure "an upgrade that cannot find the generated secrets" "on an upgrade" --is-upgrade
 expect_success "an upgrade with existing secrets" --is-upgrade -f "$chart/ci/existing-secrets-values.yaml"
 # No database configured: the gateway would fall back to Cosmos DB and exit.
-expect_failure "no database" --set postgresql.enabled=false --set keycloak.enabled=false
-expect_failure "external Keycloak database without a password" \
+expect_failure "no database" "No database is configured" --set postgresql.enabled=false --set keycloak.enabled=false
+expect_failure "external Keycloak database without a password" "keycloak.database.password" \
   --set postgresql.enabled=false --set externalDatabase.host=db --set keycloak.database.host=db
-expect_failure "HTTPRoute without parentRefs" --set httpRoute.enabled=true
-expect_failure "unknown value (schema)" --set gatewway.replicaCount=2
-expect_failure "lower-case role group (schema)" --set roleGroups.admin=/admins
+expect_failure "HTTPRoute without parentRefs" "httpRoute.parentRefs is required" --set httpRoute.enabled=true
+expect_failure "unknown top-level value (schema)" "gatewway" --set gatewway.replicaCount=2
+expect_failure "unknown value in a strict section (schema)" "allowGenerate" --set secrets.allowGenerate=true
+expect_failure "lower-case role group (schema)" "roleGroups" --set roleGroups.admin=/admins
 
 exit "$failed"

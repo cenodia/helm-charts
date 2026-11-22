@@ -30,7 +30,8 @@
             "Never"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "imagePullSecrets": {
       "type": "array",
@@ -52,7 +53,8 @@
         "pullSecret": {
           "type": "object"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "secrets": {
       "type": "object",
@@ -63,7 +65,8 @@
         "allowGenerated": {
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "license": {
       "type": "object",
@@ -77,7 +80,8 @@
         "existingSecretKey": {
           "type": "string"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "gateway": {
       "type": "object",
@@ -324,7 +328,8 @@
         "existingSecretUrlKey": {
           "type": "string"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "redis": {
       "type": "object",
@@ -398,7 +403,8 @@
                 "all"
               ]
             }
-          }
+          },
+          "additionalProperties": false
         },
         "admin": {
           "type": "object"
@@ -466,7 +472,8 @@
         "groupsClaim": {
           "type": "string"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "entra": {
       "type": "object",
@@ -489,7 +496,8 @@
         "existingSecretKey": {
           "type": "string"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "roleGroups": {
       "type": "object",
@@ -520,7 +528,8 @@
         "existingSecretKey": {
           "type": "string"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "exposure": {
       "type": "object",
@@ -531,7 +540,8 @@
         "extraGatewayPaths": {
           "type": "array"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "ingress": {
       "type": "object",

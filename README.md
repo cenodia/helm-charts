@@ -304,6 +304,8 @@ gateway:
       valueFrom: {secretKeyRef: {name: cenodia-redis, key: url}}
 ```
 
+The password of the bundled cache goes into `REDIS_URL`, and the gateway's client percent-decodes it. A password you supply in `redis.existingSecret` must therefore not contain `/`, `?`, `#` or `%` (the same holds for a database password in `externalDatabase`). Use letters and digits, or pass the complete URL yourself with `gateway.extraEnv`.
+
 The bundled cache is Valkey, a BSD-licensed Redis-compatible server. It keeps nothing on disk: every key the gateway stores in it is ephemeral or reconstructible.
 
 ## Exposing cenodia
@@ -379,6 +381,8 @@ kubectl -n cenodia get secret cenodia-gateway \
 - on an upgrade, when the generated gateway or PostgreSQL Secret cannot be found (for a dry run use `--dry-run=server`, because a client-side dry run cannot look secrets up);
 - when the Argo CD CRD is installed (`argoproj.io/v1alpha1`) and a secret would be generated, unless `secrets.allowGenerated=true`.
 
+This also bites tools that render without a cluster. **`helm diff upgrade` and Helmfile on Helm 3** run `helm template --is-upgrade --dry-run=client`, where `lookup` returns nothing, so the guard stops them. Use `--dry-run=server` (Helmfile: `helmDefaults.diffArgs: ["--dry-run=server"]`) or reference your own Secrets with `existingSecret`. The Argo CD check looks for the Argo CD CRD in the cluster being rendered against, so an Argo CD that manages *another* cluster is **not** detected: under any GitOps tool, use `existingSecret`.
+
 Supply the secrets yourself and reference them. **If this is an existing install, copy the values that are already in the cluster into your own Secret. Never create new random values for an install that has data**: a new `CREDENTIAL_ENCRYPTION_KEY` loses every stored provider credential, a new `API_KEY_PEPPER` invalidates every API key, and a new database password no longer matches the data directory.
 
 ```bash
@@ -414,7 +418,8 @@ helm upgrade cenodia charts/cenodia -n cenodia -f my-values.yaml
 
 - The chart version and the application version move together for now; the default image tag is `v` plus `appVersion` (`v1.16.1`). Pin another gateway version with `gateway.image.tag` and `dashboard.image.tag` (keep the two equal).
 - The gateway runs its database migrations at start-up, before it accepts connections. The Deployment rolls out one pod at a time with `maxUnavailable: 0`, and the startup probe allows five minutes, so old pods keep serving while a new one migrates. Read the gateway release notes before a minor upgrade: a stored-data change can set a rollback floor.
-- Generated secrets are reused, so passwords and keys do not change. If one cannot be found on an upgrade, the chart stops instead of generating a new one.
+- Generated secrets are reused, so passwords and keys do not change. If one cannot be found on an upgrade, the chart stops instead of generating a new one. That includes `helm diff` and Helmfile on Helm 3 (client-side rendering has no `lookup`): pass `--dry-run=server` or use `existingSecret`, see "Without `lookup`". Enabling `postgresql`, `redis` or `keycloak` for the first time in an upgrade creates a genuinely new Secret; do that with the Secret supplied through `existingSecret`.
+- Changing `keycloak.database.name` or `keycloak.database.username` after the install makes the init container create a new, empty Keycloak database; the old one stays untouched and the realm is imported again.
 - The Keycloak realm is imported only on the first start; later values changes do not alter it.
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.

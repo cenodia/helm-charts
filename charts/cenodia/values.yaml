@@ -339,8 +339,9 @@ keycloak:
   host: keycloak.example.com
   # -- Optional full origin override (default "https://<keycloak.host>").
   publicUrl: ""
-  # -- The admin console and the master realm are not published by default: only /realms
-  # and /resources reach Keycloak from outside. Reach the console with
+  # -- The admin console is not published by default: only /realms and /resources reach
+  # Keycloak from outside. (/realms/master stays reachable, because the port-forwarded
+  # console signs in through the public host.) Reach the console with
   #   kubectl -n <ns> port-forward svc/<release>-cenodia-keycloak 8081:8080
   # and open `adminConsoleUrl`. Set true to publish everything (not recommended).
   exposeAdminConsole: false
@@ -372,7 +373,8 @@ keycloak:
   # `postgresql.enabled` the chart creates the database and the user inside the bundled
   # PostgreSQL (`host`, `port` and the password are not used). Otherwise point it at your
   # own: host and a password (or existingSecret) are then required, and the database and
-  # user must already exist.
+  # user must already exist. Changing `name` or `username` after the install makes the
+  # init container create a NEW, empty database (the old one is left untouched).
   database:
     host: ""
     port: 5432
