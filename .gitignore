@@ -1,0 +1,18 @@
+# Helm
+*.tgz
+charts/*/charts/
+charts/*/Chart.lock
+.cr-release-packages/
+
+# Local values and secrets
+values-local*.yaml
+*.local.yaml
+*-secret.yaml
+key.json
+*.key
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
