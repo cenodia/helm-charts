@@ -10,7 +10,7 @@
 {{- end }}
 {{- end }}
 {{- if .Values.keycloak.initialUser.enabled }}
-{{- $user := dict "username" .Values.keycloak.initialUser.username "enabled" true "emailVerified" true "email" .Values.keycloak.initialUser.email "firstName" .Values.keycloak.initialUser.firstName "lastName" .Values.keycloak.initialUser.lastName "groups" (list "/cenodia-owners") "credentials" (list (dict "type" "password" "value" "${CENODIA_INITIAL_USER_PASSWORD}" "temporary" false)) }}
+{{- $user := dict "username" .Values.keycloak.initialUser.username "enabled" true "emailVerified" true "email" .Values.keycloak.initialUser.email "firstName" .Values.keycloak.initialUser.firstName "lastName" .Values.keycloak.initialUser.lastName "groups" (list "/cenodia-owners") "requiredActions" (list "UPDATE_PASSWORD") "credentials" (list (dict "type" "password" "value" "${CENODIA_INITIAL_USER_PASSWORD}" "temporary" true)) }}
 {{- $_ := set $realm "users" (list $user) }}
 {{- end }}
 apiVersion: v1
@@ -21,7 +21,9 @@ metadata:
     {{- include "cenodia.labels" $ctx | nindent 4 }}
 data:
   # Imported on Keycloak's first start only. The initial user's password is not stored
-  # here: Keycloak substitutes ${CENODIA_INITIAL_USER_PASSWORD} from its environment.
+  # here: Keycloak substitutes ${CENODIA_INITIAL_USER_PASSWORD} from its environment. It is
+  # temporary: the user must change it at the first sign-in (Keycloak's import does not turn
+  # `temporary` into the required action by itself, so it is listed explicitly).
   realm.json: |
     {{- $realm | toPrettyJson | nindent 4 }}
 {{- end }}

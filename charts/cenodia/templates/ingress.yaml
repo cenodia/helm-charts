@@ -4,6 +4,9 @@
 {{- $gw := include "cenodia.componentName" (dict "root" . "component" "gateway") }}
 {{- $dash := include "cenodia.componentName" (dict "root" . "component" "dashboard") }}
 {{- $paths := concat .Values.exposure.gatewayPaths .Values.exposure.extraGatewayPaths }}
+{{- $host := include "cenodia.publicHost" . }}
+{{- $kcHost := include "cenodia.keycloakHost" . }}
+{{- $kcPaths := ternary (list "/") (list "/realms" "/resources") .Values.keycloak.exposeAdminConsole }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -21,16 +24,16 @@ spec:
   {{- if .Values.ingress.tls.enabled }}
   tls:
     - hosts:
-        - {{ .Values.host | quote }}
+        - {{ $host | quote }}
       secretName: {{ default (printf "%s-tls" $fullname) .Values.ingress.tls.secretName }}
     {{- if .Values.keycloak.enabled }}
     - hosts:
-        - {{ .Values.keycloak.host | quote }}
+        - {{ $kcHost | quote }}
       secretName: {{ default (printf "%s-keycloak-tls" $fullname) .Values.keycloak.tlsSecretName }}
     {{- end }}
   {{- end }}
   rules:
-    - host: {{ .Values.host | quote }}
+    - host: {{ $host | quote }}
       http:
         paths:
           {{- range $paths }}
@@ -50,15 +53,17 @@ spec:
                 port:
                   name: http
     {{- if .Values.keycloak.enabled }}
-    - host: {{ .Values.keycloak.host | quote }}
+    - host: {{ $kcHost | quote }}
       http:
         paths:
-          - path: /
+          {{- range $kcPaths }}
+          - path: {{ . | quote }}
             pathType: Prefix
             backend:
               service:
-                name: {{ include "cenodia.componentName" (dict "root" . "component" "keycloak") }}
+                name: {{ include "cenodia.componentName" (dict "root" $ "component" "keycloak") }}
                 port:
                   name: http
+          {{- end }}
     {{- end }}
 {{- end }}

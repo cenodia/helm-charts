@@ -1,0 +1,5 @@
+# No initial Keycloak user, and the admin console published.
+keycloak:
+  initialUser:
+    enabled: false
+  exposeAdminConsole: true

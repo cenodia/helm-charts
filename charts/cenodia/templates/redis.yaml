@@ -17,8 +17,8 @@ spec:
   selector:
     {{- include "cenodia.selectorLabels" $ctx | nindent 4 }}
 ---
-# Cache only: every key the gateway stores in Redis is ephemeral or reconstructible,
-# so there is no persistence.
+# Valkey (Redis-compatible), cache only: every key the gateway stores here is ephemeral or
+# reconstructible, so there is no persistence. Protected by a generated password.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -39,14 +39,27 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      {{- include "cenodia.imagePullSecrets" . | nindent 6 }}
       automountServiceAccountToken: false
       securityContext:
         {{- toYaml .Values.redis.podSecurityContext | nindent 8 }}
       containers:
-        - name: redis
+        - name: valkey
           image: {{ printf "%s/%s:%s" .Values.redis.image.registry .Values.redis.image.repository .Values.redis.image.tag | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "192mb", "--maxmemory-policy", "allkeys-lru"]
+          args: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "192mb", "--maxmemory-policy", "allkeys-lru", "--requirepass", "$(VALKEY_PASSWORD)"]
+          env:
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cenodia.redisSecretName" . }}
+                  key: password
+            # valkey-cli reads this for the probes below.
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cenodia.redisSecretName" . }}
+                  key: password
           securityContext:
             {{- toYaml .Values.redis.securityContext | nindent 12 }}
           ports:
@@ -55,12 +68,12 @@ spec:
               protocol: TCP
           readinessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["valkey-cli", "ping"]
             periodSeconds: 10
             timeoutSeconds: 5
           livenessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["valkey-cli", "ping"]
             periodSeconds: 20
             timeoutSeconds: 5
             failureThreshold: 6

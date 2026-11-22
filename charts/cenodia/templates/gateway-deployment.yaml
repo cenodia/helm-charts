@@ -2,6 +2,7 @@
 {{- $publicUrl := include "cenodia.publicUrl" . -}}
 {{- $authMode := include "cenodia.authMode" . -}}
 {{- $ctx := dict "root" . "component" "gateway" -}}
+{{- include "cenodia.validate" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -37,12 +38,43 @@ spec:
       terminationGracePeriodSeconds: {{ .Values.gateway.terminationGracePeriodSeconds }}
       securityContext:
         {{- toYaml .Values.gateway.podSecurityContext | nindent 8 }}
+      {{- if .Values.postgresql.enabled }}
+      initContainers:
+        # The bundled database starts in parallel; wait for it so the gateway does not
+        # begin with a failing first connection.
+        - name: wait-for-db
+          image: {{ printf "%s/%s:%s" .Values.postgresql.image.registry .Values.postgresql.image.repository .Values.postgresql.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -q -h "$PGHOST" -p 5432 -U "$PGUSER" -d "$PGDATABASE"; do echo "waiting for the database"; sleep 2; done
+          env:
+            - name: PGHOST
+              value: {{ include "cenodia.dbHost" . | quote }}
+            - name: PGUSER
+              value: {{ .Values.postgresql.username | quote }}
+            - name: PGDATABASE
+              value: {{ .Values.postgresql.database | quote }}
+          securityContext:
+            {{- toYaml .Values.gateway.securityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      {{- end }}
       containers:
         - name: gateway
           image: {{ include "cenodia.image" (dict "root" . "image" .Values.gateway.image) | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.gateway.securityContext | nindent 12 }}
+          {{- with .Values.gateway.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -111,8 +143,20 @@ spec:
               {{- end }}
             {{- end }}
             {{- if .Values.redis.enabled }}
+            - name: CENODIA_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cenodia.redisSecretName" . }}
+                  key: password
             - name: REDIS_URL
-              value: {{ printf "redis://%s:6379" (include "cenodia.componentName" (dict "root" . "component" "redis")) | quote }}
+              value: {{ printf "redis://:$(CENODIA_REDIS_PASSWORD)@%s:6379" (include "cenodia.componentName" (dict "root" . "component" "redis")) | quote }}
+            {{- end }}
+            {{- if or .Values.metrics.apiKey .Values.metrics.existingSecret }}
+            - name: METRICS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (printf "%s-metrics" (include "cenodia.fullname" .)) .Values.metrics.existingSecret }}
+                  key: {{ .Values.metrics.existingSecretKey }}
             {{- end }}
             {{- if eq $authMode "keycloak" }}
             - name: OIDC_ISSUER

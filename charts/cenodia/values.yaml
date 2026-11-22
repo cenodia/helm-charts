@@ -12,37 +12,45 @@ fullnameOverride: ""
 # the dashboard for its API address, and Keycloak for the redirect URIs.
 host: cenodia.example.com
 # -- Optional full origin override, for example "https://ai.example.org" or
-# "http://localhost:8080" (evaluation). Empty means "https://<host>".
+# "http://localhost:8080" (evaluation). Empty means "https://<host>". When set, its host is
+# what the Ingress, the HTTPRoute, CORS and the realm use (`host` is then ignored).
 publicUrl: ""
 
 image:
   # -- Registry and repository prefix of both images. Override it to use a mirror
-  # (air-gapped installs): the images are `<registry>/gateway` and `<registry>/dashboard`.
+  # (air-gapped installs): the images are `<registry>/gateway` and `<registry>/dashboard`,
+  # tagged `v<appVersion>` (for example `v1.16.1`).
   registry: europe-west3-docker.pkg.dev/cenodia/cenodia
   pullPolicy: IfNotPresent
 
 # -- Secrets that let the cluster pull the (private) images. See the README section
-# "Getting the registry pull secret". Ignored when registry.pullSecret.* is used.
+# "Getting the registry pull secret". Every pod of the release uses them, so a
+# mirror that needs authentication also works for PostgreSQL, Redis and Keycloak.
 imagePullSecrets:
   - name: cenodia-pull
 
 registry:
   pullSecret:
-    # -- Name of the Secret the chart creates when `dockerconfigjson` is set.
+    # -- Name of the Secret the chart creates when `dockerconfigjson` is set. The default
+    # matches the Secret the portal downloads (`cenodia-pull`), and it is added to
+    # `imagePullSecrets` for you.
     name: cenodia-pull
     # -- Optional. The `.dockerconfigjson` content, raw JSON or base64. Off by default:
     # prefer applying the file you download from the portal.
     dockerconfigjson: ""
-    # -- Optional. Use a Secret you created yourself (type kubernetes.io/dockerconfigjson).
-    existingSecret: ""
 
 # -- Secrets the chart generates (API_KEY_PEPPER, CREDENTIAL_ENCRYPTION_KEY, passwords)
 # are created once and reused on every upgrade through `lookup`.
 secrets:
-  # -- Keep the generated secrets when the release is uninstalled, so a reinstall
-  # finds the same CREDENTIAL_ENCRYPTION_KEY. Delete them by hand when you really
-  # want them gone.
+  # -- Keep the generated PostgreSQL and Keycloak secrets when the release is uninstalled.
+  # The gateway secret (CREDENTIAL_ENCRYPTION_KEY, API_KEY_PEPPER) is ALWAYS kept, whatever
+  # this says. Delete kept secrets by hand when you really want them gone. Deleting the
+  # PostgreSQL secret while keeping its volume locks the gateway out of the database.
   keepOnUninstall: true
+  # -- The chart refuses to generate a secret under Argo CD, where `lookup` does not work and
+  # every sync would draw new values. Set true only to accept that (for example a throwaway
+  # environment). The proper fix is `existingSecret` for each component.
+  allowGenerated: false
 
 license:
   # -- The `lk_...` license key (LICENSE_KEY). Without a valid license the dashboard
@@ -87,6 +95,12 @@ gateway:
   extraVolumeMounts: []
   podAnnotations: {}
   podLabels: {}
+  # -- Gives the endpoints time to leave the load balancer before the pod stops, which
+  # avoids 502s during rollouts. Both images ship `sleep`.
+  lifecycle:
+    preStop:
+      exec:
+        command: ["sleep", "10"]
   service:
     type: ClusterIP
     port: 8080
@@ -160,6 +174,10 @@ dashboard:
   extraEnvFrom: []
   podAnnotations: {}
   podLabels: {}
+  lifecycle:
+    preStop:
+      exec:
+        command: ["sleep", "10"]
   service:
     type: ClusterIP
     port: 3000
@@ -219,7 +237,7 @@ postgresql:
   image:
     registry: docker.io
     repository: library/postgres
-    tag: 17-alpine
+    tag: 17.12-alpine
   database: cenodia
   username: cenodia
   # -- Existing Secret instead of the generated one, with the keys `password` and
@@ -274,13 +292,16 @@ externalDatabase:
 # Redis (optional; shared limits across replicas)
 # ---------------------------------------------------------------------------
 redis:
-  # -- Run a small cache-only Redis and set REDIS_URL. An external Redis: leave this
-  # off and set REDIS_URL through gateway.extraEnv.
+  # -- Run a small cache-only Valkey (a Redis-compatible server, BSD licensed) with a
+  # generated password, and set REDIS_URL. An external Redis: leave this off and set
+  # REDIS_URL through gateway.extraEnv.
   enabled: false
   image:
     registry: docker.io
-    repository: library/redis
-    tag: 7.4-alpine
+    repository: valkey/valkey
+    tag: 8.1.12-alpine
+  # -- Existing Secret with the key `password` instead of the generated one.
+  existingSecret: ""
   resources:
     requests:
       cpu: 50m
@@ -290,8 +311,8 @@ redis:
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 999
-    runAsGroup: 999
-    fsGroup: 999
+    runAsGroup: 1000
+    fsGroup: 1000
     seccompProfile:
       type: RuntimeDefault
   securityContext:
@@ -318,6 +339,15 @@ keycloak:
   host: keycloak.example.com
   # -- Optional full origin override (default "https://<keycloak.host>").
   publicUrl: ""
+  # -- The admin console and the master realm are not published by default: only /realms
+  # and /resources reach Keycloak from outside. Reach the console with
+  #   kubectl -n <ns> port-forward svc/<release>-cenodia-keycloak 8081:8080
+  # and open `adminConsoleUrl`. Set true to publish everything (not recommended).
+  exposeAdminConsole: false
+  adminConsoleUrl: http://localhost:8081
+  # -- KC_PROXY_TRUSTED_ADDRESSES: only these peers may set X-Forwarded-* headers. The
+  # default covers private ranges; narrow it to your ingress controller if you can.
+  proxyTrustedAddresses: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,127.0.0.1"
   # -- Keycloak runs a single replica: clustering is not configured.
   realm:
     # -- Keycloak's own sslRequired for the imported realm: none, external or all.
@@ -338,9 +368,11 @@ keycloak:
     email: owner@cenodia.local
     firstName: cenodia
     lastName: Owner
-  # -- Database of Keycloak. With `postgresql.enabled` the chart creates the database
-  # and the user inside the bundled PostgreSQL. Otherwise point it at your own
-  # (host is then required, and the database and user must already exist).
+  # -- Database of Keycloak. `name` and `username` apply in both cases. With
+  # `postgresql.enabled` the chart creates the database and the user inside the bundled
+  # PostgreSQL (`host`, `port` and the password are not used). Otherwise point it at your
+  # own: host and a password (or existingSecret) are then required, and the database and
+  # user must already exist.
   database:
     host: ""
     port: 5432
@@ -352,9 +384,9 @@ keycloak:
   resources:
     requests:
       cpu: 250m
-      memory: 1Gi
+      memory: 1536Mi
     limits:
-      memory: 1Gi
+      memory: 1536Mi
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 1000
@@ -407,13 +439,21 @@ entra:
   existingSecret: ""
   existingSecretKey: ENTRA_CLIENT_SECRET
 
-# -- Group (as it appears in the token's `groups` claim) that maps to a gateway role.
-# With the bundled Keycloak these are fixed to the realm's groups.
-# Roles: OWNER, ADMIN, DEVELOPER, MEMBER, AUDITOR, FINANCE, SECURITY.
+# -- Group (as it appears in the token's `groups` claim) that maps to a gateway role
+# (OIDC_ROLE_GROUP_<ROLE>). Upper-case role names only: OWNER, ADMIN, DEVELOPER, MEMBER,
+# AUDITOR, FINANCE, SECURITY. With the bundled Keycloak the defaults are the realm's groups
+# (/cenodia-owners, /cenodia-admins, /cenodia-users); entries here override them.
 roleGroups: {}
 #  OWNER: "/owners"
 #  ADMIN: "/admins"
 #  MEMBER: "/users"
+
+# -- Optional protection of /metrics (METRICS_API_KEY). Without a key /metrics answers
+# without authentication, and the chart does not publish the path.
+metrics:
+  apiKey: ""
+  existingSecret: ""
+  existingSecretKey: METRICS_API_KEY
 
 # ---------------------------------------------------------------------------
 # Exposure on one host
@@ -438,6 +478,7 @@ exposure:
 
 ingress:
   enabled: false
+  # -- Host names always come from `host` / `publicUrl` and `keycloak.host` / `keycloak.publicUrl`.
   className: ""
   # -- For long streaming answers and large uploads, raise the timeouts and body limit
   # of your controller. Example for ingress-nginx:
@@ -445,6 +486,7 @@ ingress:
   #   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
   #   nginx.ingress.kubernetes.io/proxy-body-size: "128m"
   #   nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  #   nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"   # Keycloak sends large headers
   annotations: {}
   tls:
     enabled: true
@@ -466,12 +508,15 @@ httpRoute:
   requestTimeout: ""
 
 networkPolicy:
-  # -- Ingress rules: PostgreSQL, Redis and Keycloak accept traffic only from the
-  # components that need them; the gateway and the dashboard accept it from
-  # `allowFrom` (your ingress controller or gateway). Egress is not restricted.
-  enabled: false
+  # -- Ingress rules: PostgreSQL and Redis accept traffic only from the components that
+  # need them. The gateway, the dashboard and Keycloak accept it on their ports from
+  # `allowFrom`. Egress is not restricted (the gateway must reach your LLM providers).
+  # Needs a CNI that enforces NetworkPolicy.
+  enabled: true
   # -- Peers allowed to reach the gateway, dashboard and Keycloak, as NetworkPolicyPeer
-  # objects. Empty means any pod in any namespace.
+  # objects. Empty means any source, which also admits load balancers that are not pods
+  # (ALB in IP mode, AGIC, GKE NEG health checks). If you restrict it, add them as
+  # `ipBlock` entries next to your ingress controller's namespaceSelector.
   allowFrom: []
   #  - namespaceSelector:
   #      matchLabels:

@@ -4,6 +4,10 @@
 {{- $gw := include "cenodia.componentName" (dict "root" . "component" "gateway") }}
 {{- $dash := include "cenodia.componentName" (dict "root" . "component" "dashboard") }}
 {{- $paths := concat .Values.exposure.gatewayPaths .Values.exposure.extraGatewayPaths }}
+{{- if not .Values.httpRoute.parentRefs }}
+{{- fail "httpRoute.parentRefs is required when httpRoute.enabled (the Gateway to attach to)" }}
+{{- end }}
+{{- $kcPaths := ternary (list "/") (list "/realms" "/resources") .Values.keycloak.exposeAdminConsole }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -16,9 +20,9 @@ metadata:
   {{- end }}
 spec:
   parentRefs:
-    {{- required "httpRoute.parentRefs is required when httpRoute.enabled" .Values.httpRoute.parentRefs | toYaml | nindent 4 }}
+    {{- toYaml .Values.httpRoute.parentRefs | nindent 4 }}
   hostnames:
-    - {{ .Values.host | quote }}
+    - {{ include "cenodia.publicHost" . | quote }}
   rules:
     - matches:
         {{- range $paths }}
@@ -60,12 +64,14 @@ spec:
   parentRefs:
     {{- (default .Values.httpRoute.parentRefs .Values.httpRoute.keycloakParentRefs) | toYaml | nindent 4 }}
   hostnames:
-    - {{ .Values.keycloak.host | quote }}
+    - {{ include "cenodia.keycloakHost" . | quote }}
   rules:
     - matches:
+        {{- range $kcPaths }}
         - path:
             type: PathPrefix
-            value: /
+            value: {{ . | quote }}
+        {{- end }}
       backendRefs:
         - name: {{ include "cenodia.componentName" (dict "root" . "component" "keycloak") }}
           port: 8080

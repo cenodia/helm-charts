@@ -4,7 +4,7 @@ URLs
   Dashboard and API : {{ include "cenodia.publicUrl" . }}
   OpenAI-style base : {{ include "cenodia.publicUrl" . }}/v1
 {{- if .Values.keycloak.enabled }}
-  Keycloak          : {{ include "cenodia.keycloakPublicUrl" . }}  (realm "cenodia")
+  Keycloak          : {{ include "cenodia.keycloakPublicUrl" . }}  (realm "cenodia"{{ if not .Values.keycloak.exposeAdminConsole }}; admin console not published{{ end }})
 {{- end }}
 {{- if not (or .Values.ingress.enabled .Values.httpRoute.enabled) }}
 
@@ -26,7 +26,12 @@ Keycloak
   Admin password     : kubectl -n {{ .Release.Namespace }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.admin-password}' | base64 -d; echo
 {{- if .Values.keycloak.initialUser.enabled }}
   Dashboard sign-in  : user "{{ .Values.keycloak.initialUser.username }}" (gateway role Owner)
-  Its password       : kubectl -n {{ .Release.Namespace }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
+  Its password       : (temporary: Keycloak asks you to change it at the first sign-in) kubectl -n {{ .Release.Namespace }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
+{{- end }}
+{{- if not .Values.keycloak.exposeAdminConsole }}
+The admin console is not published. Reach it with
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "keycloak") }} 8081:8080
+and open {{ .Values.keycloak.adminConsoleUrl }}
 {{- end }}
 The realm is imported on Keycloak's first start only. If you change `host` or
 `keycloak.host` later, update the "cenodia-dashboard" client in the Keycloak console.
@@ -45,7 +50,7 @@ License
 {{- end }}
 
 Registry pull secret
-  The images are private. The pods pull with the Secret(s):{{ range $i, $s := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets }} {{ $s.name }}{{ end }}
+  The images are private ({{ include "cenodia.image" (dict "root" . "image" .Values.gateway.image) }}). The pods pull with the Secret(s):{{ range $i, $s := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets }} {{ $s.name }}{{ end }}
   If they are stuck in ImagePullBackOff, create it in this namespace first, see the README
   section "Getting the registry pull secret":
     kubectl apply -n {{ .Release.Namespace }} -f cenodia-pull-secret.yaml

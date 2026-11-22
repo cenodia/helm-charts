@@ -8,6 +8,5 @@ httpRoute:
   parentRefs:
     - name: shared-gateway
       namespace: gateway-system
-registry:
-  pullSecret:
-    existingSecret: my-pull-secret
+imagePullSecrets:
+  - name: my-pull-secret

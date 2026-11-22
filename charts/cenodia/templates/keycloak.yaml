@@ -6,13 +6,11 @@
 {{- $secret := include "cenodia.keycloakSecretName" . }}
 {{- $dbHost := include "cenodia.dbHost" . }}
 {{- $dbPort := 5432 }}
-{{- $dbName := "keycloak" }}
-{{- $dbUser := "keycloak" }}
+{{- $dbName := .Values.keycloak.database.name }}
+{{- $dbUser := .Values.keycloak.database.username }}
 {{- if not .Values.postgresql.enabled }}
 {{- $dbHost = required "keycloak.database.host is required when postgresql.enabled=false" .Values.keycloak.database.host }}
 {{- $dbPort = .Values.keycloak.database.port }}
-{{- $dbName = .Values.keycloak.database.name }}
-{{- $dbUser = .Values.keycloak.database.username }}
 {{- end }}
 apiVersion: v1
 kind: Service
@@ -54,6 +52,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
+      {{- include "cenodia.imagePullSecrets" . | nindent 6 }}
       automountServiceAccountToken: false
       securityContext:
         {{- toYaml .Values.keycloak.podSecurityContext | nindent 8 }}
@@ -69,7 +68,7 @@ spec:
             - -ec
             - |
               until pg_isready -q; do sleep 2; done
-              psql -v ON_ERROR_STOP=1 -v kcpass="$KC_DB_PASSWORD" -v kcuser=keycloak -v kcdb=keycloak <<'SQL'
+              psql -v ON_ERROR_STOP=1 -v kcpass="$KC_DB_PASSWORD" -v kcuser="$KC_DB_USER" -v kcdb="$KC_DB_NAME" <<'SQL'
               SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'kcuser', :'kcpass') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'kcuser') \gexec
               SELECT format('ALTER ROLE %I PASSWORD %L', :'kcuser', :'kcpass') \gexec
               SELECT format('CREATE DATABASE %I OWNER %I', :'kcdb', :'kcuser') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'kcdb') \gexec
@@ -86,6 +85,10 @@ spec:
                 secretKeyRef:
                   name: {{ include "cenodia.postgresSecretName" . }}
                   key: password
+            - name: KC_DB_USER
+              value: {{ $dbUser | quote }}
+            - name: KC_DB_NAME
+              value: {{ $dbName | quote }}
             - name: KC_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -179,6 +182,13 @@ spec:
               value: "true"
             - name: KC_PROXY_HEADERS
               value: xforwarded
+            - name: KC_PROXY_TRUSTED_ADDRESSES
+              value: {{ .Values.keycloak.proxyTrustedAddresses | quote }}
+            {{- if not .Values.keycloak.exposeAdminConsole }}
+            # The admin console is not published: it is reached through kubectl port-forward.
+            - name: KC_HOSTNAME_ADMIN
+              value: {{ .Values.keycloak.adminConsoleUrl | quote }}
+            {{- end }}
             - name: KC_HEALTH_ENABLED
               value: "true"
             {{- with .Values.keycloak.extraEnv }}

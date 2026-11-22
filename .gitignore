@@ -7,9 +7,9 @@ charts/*/Chart.lock
 # Local values and secrets
 values-local*.yaml
 *.local.yaml
-*-secret.yaml
-key.json
-*.key
+/cenodia-pull-secret.yaml
+/key.json
+/*.key
 
 # Editors and OS
 .idea/

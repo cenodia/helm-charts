@@ -2,82 +2,591 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
-    "host": { "type": "string" },
-    "publicUrl": { "type": "string", "pattern": "^(https?://[^/]+)?$" },
-    "imagePullSecrets": {
-      "type": "array",
-      "items": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "host": {
+      "type": "string"
+    },
+    "publicUrl": {
+      "type": "string",
+      "pattern": "^(https?://[^/]+)?$"
     },
     "image": {
       "type": "object",
       "properties": {
-        "registry": { "type": "string", "minLength": 1 },
-        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+        "registry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "registry": {
+      "type": "object",
+      "properties": {
+        "pullSecret": {
+          "type": "object"
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "keepOnUninstall": {
+          "type": "boolean"
+        },
+        "allowGenerated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "license": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "existingSecretKey": {
+          "type": "string"
+        }
       }
     },
     "gateway": {
       "type": "object",
       "properties": {
-        "replicaCount": { "type": "integer", "minimum": 0 },
-        "environment": { "type": "string", "minLength": 1 },
-        "existingSecret": { "type": "string" },
-        "pdb": { "type": "object", "properties": { "enabled": { "type": "boolean" } } },
+        "image": {
+          "type": "object"
+        },
+        "replicaCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "environment": {
+          "type": "string",
+          "minLength": 1
+        },
+        "logLevel": {
+          "type": "string"
+        },
+        "allowProviderRegistrationInUi": {
+          "type": "boolean"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "env": {
+          "type": "object"
+        },
+        "extraEnv": {
+          "type": "array"
+        },
+        "extraEnvFrom": {
+          "type": "array"
+        },
+        "extraVolumes": {
+          "type": "array"
+        },
+        "extraVolumeMounts": {
+          "type": "array"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "podLabels": {
+          "type": "object"
+        },
+        "lifecycle": {
+          "type": "object"
+        },
+        "service": {
+          "type": "object"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer"
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "securityContext": {
+          "type": "object"
+        },
+        "startupProbe": {
+          "type": "object"
+        },
+        "livenessProbe": {
+          "type": "object"
+        },
+        "readinessProbe": {
+          "type": "object"
+        },
+        "pdb": {
+          "type": "object"
+        },
         "autoscaling": {
-          "type": "object",
-          "properties": {
-            "enabled": { "type": "boolean" },
-            "minReplicas": { "type": "integer", "minimum": 1 },
-            "maxReplicas": { "type": "integer", "minimum": 1 }
-          }
+          "type": "object"
+        },
+        "defaultSpread": {
+          "type": "boolean"
+        },
+        "topologySpreadConstraints": {
+          "type": "array"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "dashboard": {
       "type": "object",
-      "properties": { "replicaCount": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "image": {
+          "type": "object"
+        },
+        "replicaCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "companionManifestUrl": {
+          "type": "string"
+        },
+        "env": {
+          "type": "object"
+        },
+        "extraEnv": {
+          "type": "array"
+        },
+        "extraEnvFrom": {
+          "type": "array"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "podLabels": {
+          "type": "object"
+        },
+        "lifecycle": {
+          "type": "object"
+        },
+        "service": {
+          "type": "object"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer"
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "securityContext": {
+          "type": "object"
+        },
+        "startupProbe": {
+          "type": "object"
+        },
+        "livenessProbe": {
+          "type": "object"
+        },
+        "readinessProbe": {
+          "type": "object"
+        },
+        "pdb": {
+          "type": "object"
+        },
+        "defaultSpread": {
+          "type": "boolean"
+        },
+        "topologySpreadConstraints": {
+          "type": "array"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
     },
     "postgresql": {
       "type": "object",
       "properties": {
-        "enabled": { "type": "boolean" },
-        "persistence": { "type": "object", "properties": { "size": { "type": "string" } } }
-      }
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object"
+        },
+        "database": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "persistence": {
+          "type": "object"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "securityContext": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
     },
     "externalDatabase": {
       "type": "object",
       "properties": {
-        "host": { "type": "string" },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "database": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "existingSecretPasswordKey": {
+          "type": "string"
+        },
+        "existingSecretUrlKey": {
+          "type": "string"
+        }
       }
     },
     "redis": {
       "type": "object",
-      "properties": { "enabled": { "type": "boolean" } }
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "securityContext": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
     },
     "keycloak": {
       "type": "object",
       "properties": {
-        "enabled": { "type": "boolean" },
-        "host": { "type": "string" },
-        "publicUrl": { "type": "string", "pattern": "^(https?://[^/]+)?$" },
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object"
+        },
+        "host": {
+          "type": "string"
+        },
+        "publicUrl": {
+          "type": "string",
+          "pattern": "^(https?://[^/]+)?$"
+        },
+        "exposeAdminConsole": {
+          "type": "boolean"
+        },
+        "adminConsoleUrl": {
+          "type": "string"
+        },
+        "proxyTrustedAddresses": {
+          "type": "string"
+        },
         "realm": {
           "type": "object",
-          "properties": { "sslRequired": { "type": "string", "enum": ["none", "external", "all"] } }
+          "properties": {
+            "sslRequired": {
+              "type": "string",
+              "enum": [
+                "none",
+                "external",
+                "all"
+              ]
+            }
+          }
+        },
+        "admin": {
+          "type": "object"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "initialUser": {
+          "type": "object"
+        },
+        "database": {
+          "type": "object"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "securityContext": {
+          "type": "object"
+        },
+        "extraEnv": {
+          "type": "array"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "tlsSecretName": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "oidc": {
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "type": "string"
+        },
+        "audience": {
+          "type": "string"
+        },
+        "jwksUrl": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "scopes": {
+          "type": "string"
+        },
+        "tokenType": {
+          "type": "string"
+        },
+        "groupsClaim": {
+          "type": "string"
+        }
+      }
+    },
+    "entra": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "dashboardClientId": {
+          "type": "string"
+        },
+        "clientSecret": {
+          "type": "string"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "existingSecretKey": {
+          "type": "string"
+        }
+      }
+    },
+    "roleGroups": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "OWNER",
+          "ADMIN",
+          "MEMBER",
+          "DEVELOPER",
+          "AUDITOR",
+          "FINANCE",
+          "SECURITY"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "apiKey": {
+          "type": "string"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "existingSecretKey": {
+          "type": "string"
+        }
+      }
+    },
+    "exposure": {
+      "type": "object",
+      "properties": {
+        "gatewayPaths": {
+          "type": "array"
+        },
+        "extraGatewayPaths": {
+          "type": "array"
         }
       }
     },
     "ingress": {
       "type": "object",
-      "properties": { "enabled": { "type": "boolean" }, "className": { "type": "string" } }
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "tls": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
     },
     "httpRoute": {
       "type": "object",
-      "properties": { "enabled": { "type": "boolean" }, "parentRefs": { "type": "array" } }
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "parentRefs": {
+          "type": "array"
+        },
+        "keycloakParentRefs": {
+          "type": "array"
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "requestTimeout": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     },
     "networkPolicy": {
       "type": "object",
-      "properties": { "enabled": { "type": "boolean" } }
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "allowFrom": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": false
     },
-    "roleGroups": { "type": "object", "additionalProperties": { "type": "string" } }
-  }
+    "global": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
 }

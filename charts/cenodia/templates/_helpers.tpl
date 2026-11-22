@@ -43,7 +43,7 @@ app.kubernetes.io/component: {{ .component }}
 {{/* Image reference. Usage: include "cenodia.image" (dict "root" . "image" .Values.gateway.image) */}}
 {{- define "cenodia.image" -}}
 {{- $registry := default .root.Values.image.registry .image.registry -}}
-{{- $tag := default .root.Chart.AppVersion .image.tag -}}
+{{- $tag := default (printf "v%s" .root.Chart.AppVersion) .image.tag -}}
 {{- if .image.digest -}}
 {{- printf "%s/%s:%s@%s" $registry .image.repository $tag .image.digest -}}
 {{- else -}}
@@ -51,18 +51,18 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end -}}
 
-{{/* Pull secrets: an existing secret wins, then the chart-created one, then the plain list. */}}
+{{/* Pull secrets: the list, plus the chart-created Secret when dockerconfigjson is set. */}}
 {{- define "cenodia.imagePullSecrets" -}}
-{{- $ps := .Values.registry.pullSecret -}}
-{{- if $ps.existingSecret }}
+{{- $names := list -}}
+{{- range .Values.imagePullSecrets }}{{ $names = append $names .name }}{{ end -}}
+{{- if and .Values.registry.pullSecret.dockerconfigjson (not (has .Values.registry.pullSecret.name $names)) -}}
+{{- $names = append $names .Values.registry.pullSecret.name -}}
+{{- end -}}
+{{- if $names }}
 imagePullSecrets:
-  - name: {{ $ps.existingSecret }}
-{{- else if $ps.dockerconfigjson }}
-imagePullSecrets:
-  - name: {{ $ps.name }}
-{{- else if .Values.imagePullSecrets }}
-imagePullSecrets:
-{{- toYaml .Values.imagePullSecrets | nindent 2 }}
+{{- range $names }}
+  - name: {{ . }}
+{{- end }}
 {{- end }}
 {{- end -}}
 
@@ -95,6 +95,15 @@ topologySpreadConstraints:
 {{- else -}}
 {{- printf "https://%s" (required "host or publicUrl must be set" .Values.host) -}}
 {{- end -}}
+{{- end -}}
+
+{{/* Host names for Ingress and HTTPRoute, always derived from the effective public URLs. */}}
+{{- define "cenodia.publicHost" -}}
+{{- (urlParse (include "cenodia.publicUrl" .)).hostname -}}
+{{- end -}}
+
+{{- define "cenodia.keycloakHost" -}}
+{{- (urlParse (include "cenodia.keycloakPublicUrl" .)).hostname -}}
 {{- end -}}
 
 {{- define "cenodia.keycloakPublicUrl" -}}
@@ -135,6 +144,10 @@ topologySpreadConstraints:
 {{- end -}}
 {{- end -}}
 
+{{- define "cenodia.redisSecretName" -}}
+{{- default (printf "%s-redis" (include "cenodia.fullname" .)) .Values.redis.existingSecret -}}
+{{- end -}}
+
 {{- define "cenodia.keycloakSecretName" -}}
 {{- default (printf "%s-keycloak" (include "cenodia.fullname" .)) .Values.keycloak.existingSecret -}}
 {{- end -}}
@@ -165,4 +178,35 @@ Usage: include "cenodia.secretValue" (dict "secret" $existing "key" "password" "
 - podSelector:
     matchLabels:
       {{- include "cenodia.selectorLabels" . | nindent 6 }}
+{{- end -}}
+
+{{/*
+Refuse to generate secrets where the result would silently change.
+Usage: include "cenodia.guardGenerated" (dict "root" . "existing" $existing "name" $name "destructive" true)
+  - Under Argo CD (the CRD is installed) `lookup` does not work, so every sync would draw new values.
+  - On an upgrade, a Secret that cannot be found is lost or invisible (client-side dry run), and a new
+    random CREDENTIAL_ENCRYPTION_KEY or database password would lock you out of existing data.
+*/}}
+{{- define "cenodia.guardGenerated" -}}
+{{- if not .existing -}}
+{{- if and (.root.Capabilities.APIVersions.Has "argoproj.io/v1alpha1") (not .root.Values.secrets.allowGenerated) -}}
+{{- fail (printf "Secret %q would be generated, but this looks like an Argo CD render, where `lookup` does not work and every sync would generate new values. Create the Secret yourself and reference it with the chart's existingSecret value (see the README, \"Without lookup\"), or set secrets.allowGenerated=true if you accept that." .name) -}}
+{{- end -}}
+{{- if and .destructive .root.Release.IsUpgrade -}}
+{{- fail (printf "Secret %q was not found in namespace %q on an upgrade, so the chart would generate NEW values and lock you out of existing data (the credential encryption key, the API key pepper, the database password). Restore the Secret from your backup, or supply it yourself with the chart's existingSecret value. For a dry run use --dry-run=server: a client-side dry run cannot look secrets up." .name .root.Release.Namespace) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Configuration the chart cannot repair. */}}
+{{- define "cenodia.validate" -}}
+{{- if not (include "cenodia.dbManaged" .) -}}
+{{- $hasBackend := false -}}
+{{- range .Values.gateway.extraEnv }}{{ if eq .name "DB_BACKEND" }}{{ $hasBackend = true }}{{ end }}{{ end -}}
+{{- if hasKey .Values.gateway.env "DB_BACKEND" }}{{ $hasBackend = true }}{{ end -}}
+{{- if .Values.gateway.extraEnvFrom }}{{ $hasBackend = true }}{{ end -}}
+{{- if not $hasBackend -}}
+{{- fail "No database is configured: postgresql.enabled is false, externalDatabase.host is empty and DB_BACKEND is not set in gateway.env or gateway.extraEnv. The gateway would fall back to Cosmos DB and exit. Enable postgresql, set externalDatabase.*, or set DB_BACKEND (mongodb, cosmos) with its variables." -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
