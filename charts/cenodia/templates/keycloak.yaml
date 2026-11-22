@@ -1,0 +1,235 @@
+{{- if .Values.keycloak.enabled }}
+{{- $ctx := dict "root" . "component" "keycloak" }}
+{{- $name := include "cenodia.componentName" $ctx }}
+{{- $image := printf "%s/%s:%s" .Values.keycloak.image.registry .Values.keycloak.image.repository .Values.keycloak.image.tag }}
+{{- $pgImage := printf "%s/%s:%s" .Values.postgresql.image.registry .Values.postgresql.image.repository .Values.postgresql.image.tag }}
+{{- $secret := include "cenodia.keycloakSecretName" . }}
+{{- $dbHost := include "cenodia.dbHost" . }}
+{{- $dbPort := 5432 }}
+{{- $dbName := "keycloak" }}
+{{- $dbUser := "keycloak" }}
+{{- if not .Values.postgresql.enabled }}
+{{- $dbHost = required "keycloak.database.host is required when postgresql.enabled=false" .Values.keycloak.database.host }}
+{{- $dbPort = .Values.keycloak.database.port }}
+{{- $dbName = .Values.keycloak.database.name }}
+{{- $dbUser = .Values.keycloak.database.username }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "cenodia.selectorLabels" $ctx | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+spec:
+  # One replica: Keycloak clustering is not configured by this chart.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "cenodia.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cenodia.labels" $ctx | nindent 8 }}
+      annotations:
+        checksum/realm: {{ include (print $.Template.BasePath "/keycloak-realm-configmap.yaml") . | sha256sum }}
+        {{- with .Values.keycloak.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.keycloak.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- if .Values.postgresql.enabled }}
+        # Creates Keycloak's role and database inside the bundled PostgreSQL. Idempotent: it
+        # runs on every start, so enabling Keycloak later, or rotating its password, just works.
+        - name: provision-db
+          image: {{ $pgImage | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              until pg_isready -q; do sleep 2; done
+              psql -v ON_ERROR_STOP=1 -v kcpass="$KC_DB_PASSWORD" -v kcuser=keycloak -v kcdb=keycloak <<'SQL'
+              SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'kcuser', :'kcpass') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'kcuser') \gexec
+              SELECT format('ALTER ROLE %I PASSWORD %L', :'kcuser', :'kcpass') \gexec
+              SELECT format('CREATE DATABASE %I OWNER %I', :'kcdb', :'kcuser') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'kcdb') \gexec
+              SQL
+          env:
+            - name: PGHOST
+              value: {{ $dbHost | quote }}
+            - name: PGUSER
+              value: {{ .Values.postgresql.username | quote }}
+            - name: PGDATABASE
+              value: {{ .Values.postgresql.database | quote }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cenodia.postgresSecretName" . }}
+                  key: password
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cenodia.postgresSecretName" . }}
+                  key: keycloak-password
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        {{- end }}
+        # Keycloak builds its runtime on start and writes into lib/quarkus. Seed an emptyDir with
+        # the image's copy so the root filesystem can stay read-only.
+        - name: seed-quarkus
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["cp", "-R", "/opt/keycloak/lib/quarkus/.", "/quarkus-rw/"]
+          securityContext:
+            {{- toYaml .Values.keycloak.securityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: quarkus
+              mountPath: /quarkus-rw
+      containers:
+        - name: keycloak
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["start", "--import-realm"]
+          securityContext:
+            {{- toYaml .Values.keycloak.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: management
+              containerPort: 9000
+              protocol: TCP
+          env:
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: {{ .Values.keycloak.admin.username | quote }}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: admin-password
+            - name: CENODIA_INITIAL_USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: initial-user-password
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: {{ printf "jdbc:postgresql://%s:%v/%s" $dbHost $dbPort $dbName | quote }}
+            - name: KC_DB_USERNAME
+              value: {{ $dbUser | quote }}
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  {{- if .Values.postgresql.enabled }}
+                  name: {{ include "cenodia.postgresSecretName" . }}
+                  key: keycloak-password
+                  {{- else if .Values.keycloak.database.existingSecret }}
+                  name: {{ .Values.keycloak.database.existingSecret }}
+                  key: {{ .Values.keycloak.database.existingSecretKey }}
+                  {{- else }}
+                  name: {{ $secret }}
+                  key: db-password
+                  {{- end }}
+            # The URL browsers use. Keycloak writes it into every token (iss) and redirect.
+            - name: KC_HOSTNAME
+              value: {{ include "cenodia.keycloakPublicUrl" . | quote }}
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            {{- with .Values.keycloak.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet: {path: /health/started, port: management}
+            periodSeconds: 5
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: {path: /health/ready, port: management}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health/live, port: management}
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+          volumeMounts:
+            - name: quarkus
+              mountPath: /opt/keycloak/lib/quarkus
+            - name: data
+              mountPath: /opt/keycloak/data
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: quarkus
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: realm
+          configMap:
+            name: {{ $name }}-realm
+      {{- with .Values.keycloak.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.keycloak.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.keycloak.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

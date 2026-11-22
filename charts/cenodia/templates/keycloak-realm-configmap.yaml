@@ -1,0 +1,27 @@
+{{- if .Values.keycloak.enabled }}
+{{- $ctx := dict "root" . "component" "keycloak" }}
+{{- $pub := include "cenodia.publicUrl" . }}
+{{- $realm := .Files.Get "files/realm.json" | fromJson }}
+{{- $_ := set $realm "sslRequired" .Values.keycloak.realm.sslRequired }}
+{{- range $client := $realm.clients }}
+{{- if eq $client.clientId "cenodia-dashboard" }}
+{{- $_ := set $client "redirectUris" (list (printf "%s/*" $pub)) }}
+{{- $_ := set $client.attributes "post.logout.redirect.uris" (printf "%s/*" $pub) }}
+{{- end }}
+{{- end }}
+{{- if .Values.keycloak.initialUser.enabled }}
+{{- $user := dict "username" .Values.keycloak.initialUser.username "enabled" true "emailVerified" true "email" .Values.keycloak.initialUser.email "firstName" .Values.keycloak.initialUser.firstName "lastName" .Values.keycloak.initialUser.lastName "groups" (list "/cenodia-owners") "credentials" (list (dict "type" "password" "value" "${CENODIA_INITIAL_USER_PASSWORD}" "temporary" false)) }}
+{{- $_ := set $realm "users" (list $user) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cenodia.componentName" $ctx }}-realm
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+data:
+  # Imported on Keycloak's first start only. The initial user's password is not stored
+  # here: Keycloak substitutes ${CENODIA_INITIAL_USER_PASSWORD} from its environment.
+  realm.json: |
+    {{- $realm | toPrettyJson | nindent 4 }}
+{{- end }}

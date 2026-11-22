@@ -1,0 +1,83 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "host": { "type": "string" },
+    "publicUrl": { "type": "string", "pattern": "^(https?://[^/]+)?$" },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "registry": { "type": "string", "minLength": 1 },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "properties": {
+        "replicaCount": { "type": "integer", "minimum": 0 },
+        "environment": { "type": "string", "minLength": 1 },
+        "existingSecret": { "type": "string" },
+        "pdb": { "type": "object", "properties": { "enabled": { "type": "boolean" } } },
+        "autoscaling": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "minReplicas": { "type": "integer", "minimum": 1 },
+            "maxReplicas": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "dashboard": {
+      "type": "object",
+      "properties": { "replicaCount": { "type": "integer", "minimum": 0 } }
+    },
+    "postgresql": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "persistence": { "type": "object", "properties": { "size": { "type": "string" } } }
+      }
+    },
+    "externalDatabase": {
+      "type": "object",
+      "properties": {
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "redis": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "keycloak": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "host": { "type": "string" },
+        "publicUrl": { "type": "string", "pattern": "^(https?://[^/]+)?$" },
+        "realm": {
+          "type": "object",
+          "properties": { "sslRequired": { "type": "string", "enum": ["none", "external", "all"] } }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" }, "className": { "type": "string" } }
+    },
+    "httpRoute": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" }, "parentRefs": { "type": "array" } }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "roleGroups": { "type": "object", "additionalProperties": { "type": "string" } }
+  }
+}

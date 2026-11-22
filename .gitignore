@@ -16,3 +16,6 @@ key.json
 .vscode/
 *.swp
 .DS_Store
+
+# Backups of generated secrets
+*-secrets-backup.yaml

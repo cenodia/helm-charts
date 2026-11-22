@@ -1,0 +1,10 @@
+# Keycloak off, an external OpenID Connect provider.
+keycloak:
+  enabled: false
+oidc:
+  issuer: https://login.example.org/realms/main
+  audience: cenodia
+  clientId: cenodia-dashboard
+roleGroups:
+  ADMIN: /cenodia-admins
+  MEMBER: /cenodia-users

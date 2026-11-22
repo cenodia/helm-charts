@@ -1,0 +1,73 @@
+{{- if .Values.httpRoute.enabled }}
+{{- $ctx := dict "root" . "component" "httproute" }}
+{{- $fullname := include "cenodia.fullname" . }}
+{{- $gw := include "cenodia.componentName" (dict "root" . "component" "gateway") }}
+{{- $dash := include "cenodia.componentName" (dict "root" . "component" "dashboard") }}
+{{- $paths := concat .Values.exposure.gatewayPaths .Values.exposure.extraGatewayPaths }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+  {{- with .Values.httpRoute.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- required "httpRoute.parentRefs is required when httpRoute.enabled" .Values.httpRoute.parentRefs | toYaml | nindent 4 }}
+  hostnames:
+    - {{ .Values.host | quote }}
+  rules:
+    - matches:
+        {{- range $paths }}
+        - path:
+            type: PathPrefix
+            value: {{ . | quote }}
+        {{- end }}
+      {{- with .Values.httpRoute.requestTimeout }}
+      timeouts:
+        request: {{ . | quote }}
+      {{- end }}
+      backendRefs:
+        - name: {{ $gw }}
+          port: {{ .Values.gateway.service.port }}
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      {{- with .Values.httpRoute.requestTimeout }}
+      timeouts:
+        request: {{ . | quote }}
+      {{- end }}
+      backendRefs:
+        - name: {{ $dash }}
+          port: {{ .Values.dashboard.service.port }}
+{{- if .Values.keycloak.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-keycloak
+  labels:
+    {{- include "cenodia.labels" (dict "root" . "component" "keycloak") | nindent 4 }}
+  {{- with .Values.httpRoute.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- (default .Values.httpRoute.parentRefs .Values.httpRoute.keycloakParentRefs) | toYaml | nindent 4 }}
+  hostnames:
+    - {{ .Values.keycloak.host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ include "cenodia.componentName" (dict "root" . "component" "keycloak") }}
+          port: 8080
+{{- end }}
+{{- end }}

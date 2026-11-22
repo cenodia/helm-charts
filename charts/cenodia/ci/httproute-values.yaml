@@ -1,0 +1,13 @@
+# Gateway API instead of Ingress.
+host: cenodia.example.test
+keycloak:
+  host: auth.example.test
+httpRoute:
+  enabled: true
+  requestTimeout: 0s
+  parentRefs:
+    - name: shared-gateway
+      namespace: gateway-system
+registry:
+  pullSecret:
+    existingSecret: my-pull-secret

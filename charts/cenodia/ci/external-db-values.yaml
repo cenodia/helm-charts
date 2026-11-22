@@ -1,0 +1,16 @@
+# PostgreSQL off, an external database for the gateway and for Keycloak.
+postgresql:
+  enabled: false
+externalDatabase:
+  host: db.example.internal
+  database: cenodia
+  username: cenodia
+  existingSecret: cenodia-db
+  existingSecretPasswordKey: password
+keycloak:
+  database:
+    host: db.example.internal
+    name: keycloak
+    username: keycloak
+    existingSecret: cenodia-keycloak-db
+    existingSecretKey: password
