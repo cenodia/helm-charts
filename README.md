@@ -160,7 +160,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `host` | `cenodia.example.com` | Public host of the dashboard and the API. **Set this.** |
 | `publicUrl` | `""` | Full origin override (default `https://<host>`), for example `http://localhost:8080` for a local evaluation. When set it wins: the Ingress, the HTTPRoute, CORS and the realm all use its host. The same holds for `keycloak.publicUrl`. |
 | `image.registry` | `europe-west3-docker.pkg.dev/cenodia/cenodia` | Registry prefix of both images; override for a mirror. |
-| `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`, so `v1.17.1`) | Image tags. |
+| `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`, so `v1.17.2`) | Image tags. |
 | `imagePullSecrets` | `[{name: cenodia-pull}]` | Pull secrets. |
 | `registry.pullSecret.dockerconfigjson` | `""` | Let the chart create the pull secret `cenodia-pull`. |
 | `license.key` / `license.existingSecret` | `""` | The `lk_...` license key (`LICENSE_KEY`). |
@@ -416,7 +416,7 @@ git pull
 helm upgrade cenodia charts/cenodia -n cenodia -f my-values.yaml
 ```
 
-- The chart version and the application version move together for now; the default image tag is `v` plus `appVersion` (`v1.17.1`). Pin another gateway version with `gateway.image.tag` and `dashboard.image.tag` (keep the two equal).
+- The chart version and the application version move together for now; the default image tag is `v` plus `appVersion` (`v1.17.2`). Pin another gateway version with `gateway.image.tag` and `dashboard.image.tag` (keep the two equal).
 - The gateway runs its database migrations at start-up, before it accepts connections. The Deployment rolls out one pod at a time with `maxUnavailable: 0`, and the startup probe allows five minutes, so old pods keep serving while a new one migrates. Read the gateway release notes before a minor upgrade: a stored-data change can set a rollback floor.
 - Generated secrets are reused, so passwords and keys do not change. If one cannot be found on an upgrade, the chart stops instead of generating a new one. That includes `helm diff` and Helmfile on Helm 3 (client-side rendering has no `lookup`): pass `--dry-run=server` or use `existingSecret`, see "Without `lookup`". Enabling `postgresql`, `redis` or `keycloak` for the first time in an upgrade creates a genuinely new Secret; do that with the Secret supplied through `existingSecret`.
 - Changing `keycloak.database.name` or `keycloak.database.username` after the install makes the init container create a new, empty Keycloak database; the old one stays untouched and the realm is imported again.

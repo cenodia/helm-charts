@@ -19,7 +19,7 @@ publicUrl: ""
 image:
   # -- Registry and repository prefix of both images. Override it to use a mirror
   # (air-gapped installs): the images are `<registry>/gateway` and `<registry>/dashboard`,
-  # tagged `v<appVersion>` (for example `v1.17.1`).
+  # tagged `v<appVersion>` (for example `v1.17.2`).
   registry: europe-west3-docker.pkg.dev/cenodia/cenodia
   pullPolicy: IfNotPresent
 
