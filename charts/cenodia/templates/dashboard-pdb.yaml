@@ -1,0 +1,14 @@
+{{- if .Values.dashboard.pdb.enabled }}
+{{- $ctx := dict "root" . "component" "dashboard" }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "cenodia.componentName" $ctx }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.dashboard.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "cenodia.selectorLabels" $ctx | nindent 6 }}
+{{- end }}

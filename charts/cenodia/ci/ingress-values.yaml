@@ -1,0 +1,15 @@
+# Ingress with TLS on two hosts.
+host: cenodia.example.test
+keycloak:
+  host: auth.example.test
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+license:
+  key: lk_example
+registry:
+  pullSecret:
+    dockerconfigjson: '{"auths":{"europe-west3-docker.pkg.dev":{"auth":"X2pzb25fa2V5OnhAeA=="}}}'

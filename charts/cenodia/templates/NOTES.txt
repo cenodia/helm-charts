@@ -1,0 +1,73 @@
+cenodia {{ .Chart.AppVersion }} is deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+URLs
+  Dashboard and API : {{ include "cenodia.publicUrl" . }}
+  OpenAI-style base : {{ include "cenodia.publicUrl" . }}/v1
+{{- if .Values.keycloak.enabled }}
+  Keycloak          : {{ include "cenodia.keycloakPublicUrl" . }}  (realm "cenodia"{{ if not .Values.keycloak.exposeAdminConsole }}; admin console not published{{ end }})
+{{- end }}
+{{- if not (or .Values.ingress.enabled .Values.httpRoute.enabled) }}
+
+No Ingress or HTTPRoute is enabled. Reach the services from your machine with:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "dashboard") }} 3000:{{ .Values.dashboard.service.port }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "gateway") }} 8080:{{ .Values.gateway.service.port }}
+or enable `ingress` or `httpRoute` (see the README). Sign-in only works on the public
+address you configured (`host` / `publicUrl`).
+{{- end }}
+{{- if or (hasSuffix "example.com" (include "cenodia.publicHost" .)) (and .Values.keycloak.enabled (hasSuffix "example.com" (include "cenodia.keycloakHost" .))) }}
+
+WARNING: `host` or `keycloak.host` still ends in example.com. Set both to your real
+host names (or `publicUrl` / `keycloak.publicUrl`) and upgrade.
+{{- end }}
+{{- if .Values.keycloak.enabled }}
+
+Keycloak
+  Admin console user : {{ .Values.keycloak.admin.username }}
+  Admin password     : kubectl -n {{ .Release.Namespace }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.admin-password}' | base64 -d; echo
+{{- if .Values.keycloak.initialUser.enabled }}
+  Dashboard sign-in  : user "{{ .Values.keycloak.initialUser.username }}" (gateway role Owner)
+  Its password       : (temporary: Keycloak asks you to change it at the first sign-in) kubectl -n {{ .Release.Namespace }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
+{{- end }}
+{{- if not .Values.keycloak.exposeAdminConsole }}
+The admin console is not published. Reach it with
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "keycloak") }} 8081:8080
+and open {{ .Values.keycloak.adminConsoleUrl }}
+{{- end }}
+The realm is imported on Keycloak's first start only. If you change `host` or
+`keycloak.host` later, update the "cenodia-dashboard" client in the Keycloak console.
+{{- else if eq (include "cenodia.authMode" .) "none" }}
+
+WARNING: no identity provider is configured (keycloak.enabled=false, oidc.issuer and
+entra.tenantId are empty). The dashboard API answers 401 until you set one, either
+through values or through your own environment (gateway.extraEnv, dashboard.extraEnv).
+{{- end }}
+{{- if not (or .Values.license.key .Values.license.existingSecret) }}
+
+License
+  No license is set. The dashboard and the admin API stay locked ("403 license_locked")
+  until you set `license.key` (or `license.existingSecret`), or enter the key on the lock
+  screen. AI traffic is never refused.
+{{- end }}
+
+Registry pull secret
+  The images are private ({{ include "cenodia.image" (dict "root" . "image" .Values.gateway.image) }}). The pods pull with the Secret(s):{{ range $i, $s := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets }} {{ $s.name }}{{ end }}
+  If they are stuck in ImagePullBackOff, create it in this namespace first, see the README
+  section "Getting the registry pull secret":
+    kubectl apply -n {{ .Release.Namespace }} -f cenodia-pull-secret.yaml
+
+BACK UP THE ENCRYPTION KEY
+  CREDENTIAL_ENCRYPTION_KEY encrypts every provider credential stored in the database.
+  If it is lost, those credentials cannot be recovered. API_KEY_PEPPER is just as
+  important: changing it invalidates every API key. Back both up now:
+    kubectl -n {{ .Release.Namespace }} get secret {{ include "cenodia.gatewaySecretName" . }} -o yaml > cenodia-secrets-backup.yaml
+  and keep that file somewhere safe and private (never in git).
+{{- if and (or (gt (int .Values.gateway.replicaCount) 1) .Values.gateway.autoscaling.enabled) (not .Values.redis.enabled) }}
+
+NOTE: the gateway runs more than one replica without `redis.enabled`. Unless you set REDIS_URL
+yourself (gateway.extraEnv), rate limits and budgets are enforced per pod, not across pods.
+{{- end }}
+{{- if .Values.postgresql.enabled }}
+
+NOTE: the bundled PostgreSQL is a single instance on one volume. Back it up yourself
+(for example with pg_dump) or use `externalDatabase`.
+{{- end }}

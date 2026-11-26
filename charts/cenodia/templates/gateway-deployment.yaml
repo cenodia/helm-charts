@@ -1,0 +1,248 @@
+{{- $fullname := include "cenodia.componentName" (dict "root" . "component" "gateway") -}}
+{{- $publicUrl := include "cenodia.publicUrl" . -}}
+{{- $authMode := include "cenodia.authMode" . -}}
+{{- $ctx := dict "root" . "component" "gateway" -}}
+{{- include "cenodia.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+spec:
+  {{- if not .Values.gateway.autoscaling.enabled }}
+  replicas: {{ .Values.gateway.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "cenodia.selectorLabels" $ctx | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        {{- include "cenodia.labels" $ctx | nindent 8 }}
+        {{- with .Values.gateway.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.gateway.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "cenodia.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.gateway.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.gateway.podSecurityContext | nindent 8 }}
+      {{- if .Values.postgresql.enabled }}
+      initContainers:
+        # The bundled database starts in parallel; wait for it so the gateway does not
+        # begin with a failing first connection.
+        - name: wait-for-db
+          image: {{ printf "%s/%s:%s" .Values.postgresql.image.registry .Values.postgresql.image.repository .Values.postgresql.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -q -h "$PGHOST" -p 5432 -U "$PGUSER" -d "$PGDATABASE"; do echo "waiting for the database"; sleep 2; done
+          env:
+            - name: PGHOST
+              value: {{ include "cenodia.dbHost" . | quote }}
+            - name: PGUSER
+              value: {{ .Values.postgresql.username | quote }}
+            - name: PGDATABASE
+              value: {{ .Values.postgresql.database | quote }}
+          securityContext:
+            {{- toYaml .Values.gateway.securityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      {{- end }}
+      containers:
+        - name: gateway
+          image: {{ include "cenodia.image" (dict "root" . "image" .Values.gateway.image) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.gateway.securityContext | nindent 12 }}
+          {{- with .Values.gateway.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8080"
+            - name: LOG_LEVEL
+              value: {{ .Values.gateway.logLevel | quote }}
+            - name: ENVIRONMENT
+              value: {{ .Values.gateway.environment | quote }}
+            - name: CORS_ORIGIN
+              value: {{ $publicUrl | quote }}
+            - name: GATEWAY_BASE_URL
+              value: {{ printf "%s/v1" $publicUrl | quote }}
+            - name: GATEWAY_DASHBOARD_URL
+              value: {{ $publicUrl | quote }}
+            - name: ALLOW_PROVIDER_REGISTRATION_IN_UI
+              value: {{ .Values.gateway.allowProviderRegistrationInUi | quote }}
+            - name: API_KEY_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cenodia.gatewaySecretName" . }}
+                  key: API_KEY_PEPPER
+            - name: CREDENTIAL_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cenodia.gatewaySecretName" . }}
+                  key: CREDENTIAL_ENCRYPTION_KEY
+            {{- if or .Values.license.key .Values.license.existingSecret }}
+            - name: LICENSE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (printf "%s-license" (include "cenodia.fullname" .)) .Values.license.existingSecret }}
+                  key: {{ .Values.license.existingSecretKey }}
+            {{- end }}
+            {{- if include "cenodia.dbManaged" . }}
+            {{- /* The password variable comes first: $(VAR) only expands variables defined above it. */}}
+            {{- if not .Values.externalDatabase.existingSecretUrlKey }}
+            - name: CENODIA_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  {{- if .Values.postgresql.enabled }}
+                  name: {{ include "cenodia.postgresSecretName" . }}
+                  key: password
+                  {{- else if .Values.externalDatabase.existingSecret }}
+                  name: {{ .Values.externalDatabase.existingSecret }}
+                  key: {{ .Values.externalDatabase.existingSecretPasswordKey }}
+                  {{- else }}
+                  name: {{ include "cenodia.postgresSecretName" . }}
+                  key: password
+                  {{- end }}
+            {{- end }}
+            - name: DB_BACKEND
+              value: postgres
+            - name: DATABASE_URL
+              {{- if and (not .Values.postgresql.enabled) .Values.externalDatabase.existingSecretUrlKey }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "externalDatabase.existingSecret is required with existingSecretUrlKey" .Values.externalDatabase.existingSecret }}
+                  key: {{ .Values.externalDatabase.existingSecretUrlKey }}
+              {{- else if .Values.postgresql.enabled }}
+              value: {{ printf "postgres://%s:$(CENODIA_DB_PASSWORD)@%s:5432/%s" .Values.postgresql.username (include "cenodia.dbHost" .) .Values.postgresql.database | quote }}
+              {{- else }}
+              value: {{ printf "postgres://%s:$(CENODIA_DB_PASSWORD)@%s:%v/%s" .Values.externalDatabase.username .Values.externalDatabase.host .Values.externalDatabase.port .Values.externalDatabase.database | quote }}
+              {{- end }}
+            {{- end }}
+            {{- if .Values.redis.enabled }}
+            - name: CENODIA_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cenodia.redisSecretName" . }}
+                  key: password
+            - name: REDIS_URL
+              value: {{ printf "redis://:$(CENODIA_REDIS_PASSWORD)@%s:6379" (include "cenodia.componentName" (dict "root" . "component" "redis")) | quote }}
+            {{- end }}
+            {{- if or .Values.metrics.apiKey .Values.metrics.existingSecret }}
+            - name: METRICS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (printf "%s-metrics" (include "cenodia.fullname" .)) .Values.metrics.existingSecret }}
+                  key: {{ .Values.metrics.existingSecretKey }}
+            {{- end }}
+            {{- if eq $authMode "keycloak" }}
+            - name: OIDC_ISSUER
+              value: {{ include "cenodia.oidcIssuer" . | quote }}
+            - name: OIDC_AUDIENCE
+              value: "cenodia"
+            - name: OIDC_JWKS_URL
+              value: {{ printf "http://%s:8080/realms/cenodia/protocol/openid-connect/certs" (include "cenodia.componentName" (dict "root" . "component" "keycloak")) | quote }}
+            {{- else if eq $authMode "oidc" }}
+            - name: OIDC_ISSUER
+              value: {{ .Values.oidc.issuer | quote }}
+            - name: OIDC_AUDIENCE
+              value: {{ required "oidc.audience is required with oidc.issuer" .Values.oidc.audience | quote }}
+            {{- if .Values.oidc.jwksUrl }}
+            - name: OIDC_JWKS_URL
+              value: {{ .Values.oidc.jwksUrl | quote }}
+            {{- end }}
+            {{- if .Values.oidc.groupsClaim }}
+            - name: OIDC_GROUPS_CLAIM
+              value: {{ .Values.oidc.groupsClaim | quote }}
+            {{- end }}
+            {{- else if eq $authMode "entra" }}
+            - name: ENTRA_TENANT_ID
+              value: {{ .Values.entra.tenantId | quote }}
+            - name: ENTRA_CLIENT_ID
+              value: {{ required "entra.clientId is required with entra.tenantId" .Values.entra.clientId | quote }}
+            {{- if or .Values.entra.clientSecret .Values.entra.existingSecret }}
+            - name: ENTRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (printf "%s-entra" (include "cenodia.fullname" .)) .Values.entra.existingSecret }}
+                  key: {{ .Values.entra.existingSecretKey }}
+            {{- end }}
+            {{- end }}
+            {{- $groups := dict }}
+            {{- if eq $authMode "keycloak" }}
+            {{- $_ := set $groups "OWNER" "/cenodia-owners" }}
+            {{- $_ := set $groups "ADMIN" "/cenodia-admins" }}
+            {{- $_ := set $groups "MEMBER" "/cenodia-users" }}
+            {{- end }}
+            {{- $groups = merge (dict) .Values.roleGroups $groups }}
+            {{- range $role, $group := $groups }}
+            - name: {{ printf "OIDC_ROLE_GROUP_%s" $role }}
+              value: {{ $group | quote }}
+            {{- end }}
+            {{- range $name, $value := .Values.gateway.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- with .Values.gateway.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.gateway.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          startupProbe:
+            {{- toYaml .Values.gateway.startupProbe | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.gateway.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.gateway.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- with .Values.gateway.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- with .Values.gateway.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- include "cenodia.topologySpread" (dict "root" . "component" "gateway" "spec" .Values.gateway) | nindent 6 }}
+      {{- with .Values.gateway.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gateway.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gateway.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

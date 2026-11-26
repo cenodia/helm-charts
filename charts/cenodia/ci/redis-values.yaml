@@ -1,0 +1,15 @@
+# Redis on, two gateway replicas, a PDB and an HPA.
+redis:
+  enabled: true
+gateway:
+  replicaCount: 2
+  pdb:
+    enabled: true
+  autoscaling:
+    enabled: true
+dashboard:
+  replicaCount: 2
+  pdb:
+    enabled: true
+networkPolicy:
+  enabled: true

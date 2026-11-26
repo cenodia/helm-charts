@@ -1,0 +1,149 @@
+{{- $ctx := dict "root" . "component" "dashboard" -}}
+{{- $fullname := include "cenodia.componentName" $ctx -}}
+{{- $authMode := include "cenodia.authMode" . -}}
+{{- $image := include "cenodia.image" (dict "root" . "image" .Values.dashboard.image) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.dashboard.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "cenodia.selectorLabels" $ctx | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        {{- include "cenodia.labels" $ctx | nindent 8 }}
+        {{- with .Values.dashboard.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.dashboard.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "cenodia.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.dashboard.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.dashboard.podSecurityContext | nindent 8 }}
+      initContainers:
+        # The entrypoint writes /app/public/env.js (window.__GATEWAY_ENV__) at start.
+        # Copy public/ into an emptyDir so the root filesystem can stay read-only.
+        - name: seed-public
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "cp -R /app/public/. /public-rw/"]
+          securityContext:
+            {{- toYaml .Values.dashboard.securityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: public
+              mountPath: /public-rw
+      containers:
+        - name: dashboard
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.dashboard.securityContext | nindent 12 }}
+          {{- with .Values.dashboard.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            # Read at container start and written to public/env.js: runtime, not build time.
+            # The API shares the dashboard's host, so this is the public origin.
+            - name: NEXT_PUBLIC_API_URL
+              value: {{ include "cenodia.publicUrl" . | quote }}
+            {{- if or (eq $authMode "keycloak") (eq $authMode "oidc") }}
+            - name: NEXT_PUBLIC_AUTH_PROVIDER
+              value: {{ ternary "keycloak" "oidc" (eq $authMode "keycloak") }}
+            - name: NEXT_PUBLIC_OIDC_ISSUER
+              value: {{ include "cenodia.oidcIssuer" . | quote }}
+            - name: NEXT_PUBLIC_OIDC_CLIENT_ID
+              {{- if eq $authMode "keycloak" }}
+              value: "cenodia-dashboard"
+              {{- else }}
+              value: {{ required "oidc.clientId is required with oidc.issuer" .Values.oidc.clientId | quote }}
+              {{- end }}
+            - name: NEXT_PUBLIC_OIDC_SCOPES
+              value: {{ ternary "openid profile email" .Values.oidc.scopes (eq $authMode "keycloak") | quote }}
+            {{- if and (eq $authMode "oidc") .Values.oidc.tokenType }}
+            - name: NEXT_PUBLIC_OIDC_TOKEN
+              value: {{ .Values.oidc.tokenType | quote }}
+            {{- end }}
+            {{- else if eq $authMode "entra" }}
+            - name: NEXT_PUBLIC_AUTH_PROVIDER
+              value: entra
+            - name: NEXT_PUBLIC_ENTRA_TENANT_ID
+              value: {{ .Values.entra.tenantId | quote }}
+            - name: NEXT_PUBLIC_ENTRA_CLIENT_ID
+              value: {{ required "entra.dashboardClientId is required with entra.tenantId" .Values.entra.dashboardClientId | quote }}
+            {{- end }}
+            {{- if .Values.dashboard.companionManifestUrl }}
+            - name: COMPANION_MANIFEST_URL
+              value: {{ .Values.dashboard.companionManifestUrl | quote }}
+            {{- end }}
+            {{- range $name, $value := .Values.dashboard.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- with .Values.dashboard.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.dashboard.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          startupProbe:
+            {{- toYaml .Values.dashboard.startupProbe | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.dashboard.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.dashboard.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.dashboard.resources | nindent 12 }}
+          volumeMounts:
+            - name: public
+              mountPath: /app/public
+            - name: next-cache
+              mountPath: /app/.next/cache
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: public
+          emptyDir: {}
+        - name: next-cache
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+      {{- include "cenodia.topologySpread" (dict "root" . "component" "dashboard" "spec" .Values.dashboard) | nindent 6 }}
+      {{- with .Values.dashboard.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dashboard.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dashboard.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

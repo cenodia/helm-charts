@@ -1,0 +1,151 @@
+name: lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The org default token is read-only; say so explicitly.
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HELM_VERSION: v3.18.4
+  KUBECONFORM_VERSION: v0.8.0
+
+jobs:
+  lint:
+    name: helm lint, template and kubeconform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Install PyYAML (used by hack/check-refs.py)
+        run: pip install --disable-pip-version-check pyyaml==6.0.2
+
+      - name: Install kubeconform
+        run: |
+          set -euo pipefail
+          base="https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}"
+          curl -fsSLO "${base}/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO "${base}/CHECKSUMS"
+          grep ' kubeconform-linux-amd64.tar.gz$' CHECKSUMS | sha256sum -c -
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
+
+      # helm lint and helm template for every combination in charts/cenodia/ci/, then
+      # kubeconform -strict on each rendering (HTTPRoute against a pinned CRDs catalog
+      # schema), a check that every Secret a pod references is rendered or provided, and
+      # tests of the guards that must refuse a render.
+      - name: Lint, render and validate every combination
+        run: hack/validate.sh
+
+  ct-lint:
+    name: chart-testing lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+
+      - name: ct lint
+        run: ct lint --all --config ct.yaml
+
+  # The images are private. This job runs only when the repository secret
+  # CENODIA_PULL_SECRET exists. Its value is the registry key (the contents of
+  # key.json from the portal's "Registry access" section). Without it the smoke
+  # install is skipped and the other jobs still gate the pull request.
+  smoke-gate:
+    name: smoke install gate
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          PULL_SECRET: ${{ secrets.CENODIA_PULL_SECRET }}
+        run: |
+          if [ -n "${PULL_SECRET}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "CENODIA_PULL_SECRET is not set: skipping the kind smoke install."
+          fi
+
+  smoke:
+    name: kind smoke install
+    needs: smoke-gate
+    if: needs.smoke-gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: cenodia
+
+      - name: Create the pull secret
+        env:
+          PULL_SECRET: ${{ secrets.CENODIA_PULL_SECRET }}
+        run: |
+          kubectl create namespace cenodia
+          kubectl create secret docker-registry cenodia-pull \
+            --namespace cenodia \
+            --docker-server=europe-west3-docker.pkg.dev \
+            --docker-username=_json_key \
+            --docker-password="${PULL_SECRET}"
+
+      - name: Install the chart
+        run: |
+          helm install cenodia charts/cenodia \
+            --namespace cenodia \
+            -f charts/cenodia/ci/smoke-values.yaml \
+            --wait --timeout 15m
+
+      - name: Check the gateway, the dashboard and Keycloak
+        run: |
+          set -euo pipefail
+          kubectl -n cenodia port-forward svc/cenodia-gateway 8080:8080 &
+          kubectl -n cenodia port-forward svc/cenodia-dashboard 3000:3000 &
+          kubectl -n cenodia port-forward svc/cenodia-keycloak 8180:8080 &
+          sleep 5
+          curl -fsS http://localhost:8080/healthz
+          curl -fsS http://localhost:8080/readyz
+          curl -fsS http://localhost:3000/ -o /dev/null
+          curl -fsS http://localhost:3000/env.js | grep -F '"NEXT_PUBLIC_OIDC_ISSUER": "http://localhost:8180/realms/cenodia"'
+          curl -fsS http://localhost:8180/realms/cenodia/.well-known/openid-configuration \
+            | jq -e '.issuer == "http://localhost:8180/realms/cenodia"'
+
+      - name: Dump the namespace on failure
+        if: failure()
+        run: |
+          kubectl -n cenodia get pods -o wide || true
+          kubectl -n cenodia describe pods || true
+          kubectl -n cenodia logs --all-containers --prefix --tail=200 -l app.kubernetes.io/part-of=cenodia || true

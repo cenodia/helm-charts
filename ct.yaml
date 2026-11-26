@@ -1,0 +1,6 @@
+# chart-testing (ct) configuration
+chart-dirs:
+  - charts
+# This chart has no maintainers list yet.
+validate-maintainers: false
+check-version-increment: false

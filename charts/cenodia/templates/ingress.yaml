@@ -1,0 +1,69 @@
+{{- if .Values.ingress.enabled }}
+{{- $ctx := dict "root" . "component" "ingress" }}
+{{- $fullname := include "cenodia.fullname" . }}
+{{- $gw := include "cenodia.componentName" (dict "root" . "component" "gateway") }}
+{{- $dash := include "cenodia.componentName" (dict "root" . "component" "dashboard") }}
+{{- $paths := concat .Values.exposure.gatewayPaths .Values.exposure.extraGatewayPaths }}
+{{- $host := include "cenodia.publicHost" . }}
+{{- $kcHost := include "cenodia.keycloakHost" . }}
+{{- $kcPaths := ternary (list "/") (list "/realms" "/resources") .Values.keycloak.exposeAdminConsole }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+      secretName: {{ default (printf "%s-tls" $fullname) .Values.ingress.tls.secretName }}
+    {{- if .Values.keycloak.enabled }}
+    - hosts:
+        - {{ $kcHost | quote }}
+      secretName: {{ default (printf "%s-keycloak-tls" $fullname) .Values.keycloak.tlsSecretName }}
+    {{- end }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          {{- range $paths }}
+          - path: {{ . | quote }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $gw }}
+                port:
+                  name: http
+          {{- end }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $dash }}
+                port:
+                  name: http
+    {{- if .Values.keycloak.enabled }}
+    - host: {{ $kcHost | quote }}
+      http:
+        paths:
+          {{- range $kcPaths }}
+          - path: {{ . | quote }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cenodia.componentName" (dict "root" $ "component" "keycloak") }}
+                port:
+                  name: http
+          {{- end }}
+    {{- end }}
+{{- end }}

@@ -1,0 +1,16 @@
+# MongoDB is not templated: the user's own variables, no bundled database, no Keycloak.
+keycloak:
+  enabled: false
+postgresql:
+  enabled: false
+gateway:
+  extraEnv:
+    - name: DB_BACKEND
+      value: mongodb
+    - name: MONGO_URI
+      valueFrom:
+        secretKeyRef:
+          name: cenodia-mongo
+          key: uri
+    - name: MONGO_DATABASE
+      value: cenodia

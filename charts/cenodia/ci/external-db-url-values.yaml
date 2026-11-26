@@ -1,0 +1,9 @@
+# A complete DATABASE_URL from an existing Secret.
+keycloak:
+  enabled: false
+postgresql:
+  enabled: false
+externalDatabase:
+  host: db.example.internal
+  existingSecret: cenodia-db-url
+  existingSecretUrlKey: DATABASE_URL

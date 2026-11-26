@@ -7,12 +7,15 @@ charts/*/Chart.lock
 # Local values and secrets
 values-local*.yaml
 *.local.yaml
-*-secret.yaml
-key.json
-*.key
+/cenodia-pull-secret.yaml
+/key.json
+/*.key
 
 # Editors and OS
 .idea/
 .vscode/
 *.swp
 .DS_Store
+
+# Backups of generated secrets
+*-secrets-backup.yaml
