@@ -249,6 +249,28 @@
         },
         "affinity": {
           "type": "object"
+        },
+        "adminApiKey": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "extraContainers": {
+          "type": "array"
+        },
+        "extraInitContainers": {
+          "type": "array"
+        },
+        "serviceAccountName": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -402,6 +424,30 @@
         },
         "existingSecretUrlKey": {
           "type": "string"
+        },
+        "sslMode": {
+          "type": "string",
+          "enum": [
+            "",
+            "disable",
+            "prefer",
+            "require",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "sslRootCert": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -498,7 +544,57 @@
           "type": "object"
         },
         "database": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "name": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string"
+            },
+            "existingSecret": {
+              "type": "string"
+            },
+            "existingSecretKey": {
+              "type": "string"
+            },
+            "sslMode": {
+              "type": "string",
+              "enum": [
+                "",
+                "disable",
+                "prefer",
+                "require",
+                "verify-ca",
+                "verify-full"
+              ]
+            },
+            "sslRootCert": {
+              "type": "object",
+              "properties": {
+                "existingSecret": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
         },
         "resources": {
           "type": "object"
@@ -525,6 +621,15 @@
           "type": "object"
         },
         "tlsSecretName": {
+          "type": "string"
+        },
+        "extraContainers": {
+          "type": "array"
+        },
+        "extraInitContainers": {
+          "type": "array"
+        },
+        "serviceAccountName": {
           "type": "string"
         }
       },

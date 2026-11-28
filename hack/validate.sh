@@ -28,6 +28,7 @@ combos=(
   "external-db:ci/external-db-values.yaml"
   "external-db-url:ci/external-db-url-values.yaml"
   "external-db-password:ci/external-db-password-values.yaml"
+  "external-db-tls:ci/external-db-tls-values.yaml"
   "external-oidc:ci/external-oidc-values.yaml"
   "entra:ci/entra-values.yaml"
   "no-idp:ci/no-idp-values.yaml"
@@ -174,5 +175,36 @@ expect_failure "Keycloak on the dashboard's origin on a real host" "must not sha
   -f "$real" --set keycloak.publicUrl=https://cenodia.test
 expect_failure "the admin console on the shared local origin" "keycloak.exposeAdminConsole" \
   -f "$local" --set keycloak.exposeAdminConsole=true
+
+# External PostgreSQL over TLS (gateway 1.18: sslmode in DATABASE_URL, DATABASE_SSL_ROOT_CERT), the
+# same for Keycloak (pgjdbc parameters in KC_DB_URL), and the break-glass admin key from a Secret.
+tls="$chart/ci/external-db-tls-values.yaml"
+# shellcheck disable=SC2016 # the literal Kubernetes $(VAR) reference, not a command
+pw='$(CENODIA_DB_PASSWORD)'
+expect_render "external database over verified TLS and the admin key" \
+  "env:gateway:DATABASE_URL=postgres://cenodia:${pw}@db.test:5432/cenodia?sslmode=verify-full \
+  env:gateway:DATABASE_SSL_ROOT_CERT=/etc/cenodia/db-ca/ca.crt mount:gateway=/etc/cenodia/db-ca \
+  env:keycloak:KC_DB_URL=jdbc:postgresql://db.test:5432/keycloak?sslmode=verify-full&sslrootcert=/etc/cenodia/db-ca/ca.crt \
+  mount:keycloak=/etc/cenodia/db-ca secretenv:gateway:GATEWAY_ADMIN_API_KEY=cenodia-breakglass/GATEWAY_ADMIN_API_KEY" -f "$tls"
+expect_render "require without a CA uses the system roots" \
+  "env:gateway:DATABASE_URL=postgres://cenodia:${pw}@db.test:5432/cenodia?sslmode=require noenv:gateway:DATABASE_SSL_ROOT_CERT" \
+  -f "$tls" --set externalDatabase.sslMode=require --set externalDatabase.sslRootCert.existingSecret=
+expect_render "the bundled PostgreSQL ignores the TLS values" \
+  "env:gateway:DATABASE_URL=postgres://cenodia:${pw}@release-cenodia-postgresql:5432/cenodia noenv:gateway:DATABASE_SSL_ROOT_CERT \
+  noenv:gateway:GATEWAY_ADMIN_API_KEY" -f "$local" --set externalDatabase.sslMode=verify-full
+sidecar='[{"name":"db-proxy","image":"proxy.test/proxy:1","restartPolicy":"Always"}]'
+expect_render "extra (init) containers and a ServiceAccount for a database proxy" \
+  "initcontainers:gateway=db-proxy containers:gateway=gateway,metrics containers:keycloak=keycloak,kc-sidecar \
+  initcontainers:keycloak=db-proxy,seed-quarkus sa:gateway=cenodia-gateway sa:keycloak=cenodia-keycloak" -f "$tls" \
+  --set-json "gateway.extraInitContainers=$sidecar" --set-json 'gateway.extraContainers=[{"name":"metrics","image":"m.test/m:1"}]' \
+  --set-json "keycloak.extraInitContainers=$sidecar" --set-json 'keycloak.extraContainers=[{"name":"kc-sidecar","image":"k.test/k:1"}]' \
+  --set gateway.serviceAccountName=cenodia-gateway --set keycloak.serviceAccountName=cenodia-keycloak
+expect_failure "verify-full without a CA reference" "externalDatabase.sslRootCert.existingSecret is required" \
+  -f "$tls" --set externalDatabase.sslRootCert.existingSecret=
+expect_failure "Keycloak verify-ca without a CA reference" "keycloak.database.sslRootCert.existingSecret is required" \
+  -f "$tls" --set keycloak.database.sslMode=verify-ca --set keycloak.database.sslRootCert.existingSecret=
+expect_failure "sslMode with a DATABASE_URL from a Secret" "put sslmode into that URL" \
+  -f "$chart/ci/external-db-url-values.yaml" --set externalDatabase.sslMode=require
+expect_failure "unknown sslMode (schema)" "sslMode" -f "$real" --set externalDatabase.sslMode=bogus
 
 exit "$failed"

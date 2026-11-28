@@ -371,6 +371,20 @@ CORS_ORIGIN must be https in a production gateway.
 {{- fail "keycloak.exposeAdminConsole needs Keycloak on its own host (keycloak.host): on the dashboard's origin only /realms and /resources can reach Keycloak. Use the port-forward to the admin console instead." -}}
 {{- end -}}
 {{- end -}}
+{{/* TLS to an external database: the verify modes need the CA bundle, and a URL from a Secret carries its own sslmode. */}}
+{{- if not .Values.postgresql.enabled -}}
+{{- $db := .Values.externalDatabase -}}
+{{- if and (has $db.sslMode (list "verify-ca" "verify-full")) (not $db.sslRootCert.existingSecret) (include "cenodia.dbManaged" .) -}}
+{{- fail (printf "externalDatabase.sslRootCert.existingSecret is required with externalDatabase.sslMode=%s: name the Secret that holds your database's CA bundle (key externalDatabase.sslRootCert.key, default ca.crt). For a server certificate from a public CA use sslMode=require, which verifies against the system roots." $db.sslMode) -}}
+{{- end -}}
+{{- if and $db.sslMode $db.existingSecretUrlKey -}}
+{{- fail "externalDatabase.sslMode cannot be added to a DATABASE_URL that comes from a Secret (externalDatabase.existingSecretUrlKey): put sslmode into that URL (for example ?sslmode=verify-full)." -}}
+{{- end -}}
+{{- $kdb := .Values.keycloak.database -}}
+{{- if and .Values.keycloak.enabled (has $kdb.sslMode (list "verify-ca" "verify-full")) (not $kdb.sslRootCert.existingSecret) -}}
+{{- fail (printf "keycloak.database.sslRootCert.existingSecret is required with keycloak.database.sslMode=%s: Keycloak verifies its database against that CA bundle." $kdb.sslMode) -}}
+{{- end -}}
+{{- end -}}
 {{/* The images are private: without a pull secret every pod ends in ImagePullBackOff. */}}
 {{- $pullSecrets := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets | default list -}}
 {{- if and (not $pullSecrets) (hasPrefix "europe-west3-docker.pkg.dev/cenodia/" .Values.image.registry) -}}

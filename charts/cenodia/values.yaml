@@ -153,6 +153,22 @@ gateway:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # -- Break-glass administrator: an existing Secret holding GATEWAY_ADMIN_API_KEY, which reaches
+  # the admin API without a sign-in (for example to enter the license when nobody can sign in).
+  # A reference only, never a value. Remove it and rotate the key after use.
+  adminApiKey:
+    existingSecret: ""
+    key: GATEWAY_ADMIN_API_KEY
+  # -- Extra containers next to the gateway, as Container objects (templated), for example a
+  # database proxy. See the README, "Swap a component".
+  extraContainers: []
+  # -- Extra init containers. A native sidecar (`restartPolicy: Always`, Kubernetes 1.29+) starts
+  # before the gateway and keeps running, which suits the Cloud SQL Auth Proxy.
+  extraInitContainers: []
+  # -- An existing ServiceAccount for the gateway pods (empty: the namespace's default), for
+  # example one bound to a cloud identity (GKE Workload Identity) for a database proxy sidecar.
+  # The chart creates none, and the API token stays unmounted.
+  serviceAccountName: ""
   podAnnotations: {}
   podLabels: {}
   # -- Gives the endpoints time to leave the load balancer before the pod stops, which
@@ -321,8 +337,6 @@ postgresql:
   affinity: {}
 
 # -- Used when `postgresql.enabled` is false. The gateway reads DATABASE_URL.
-# Note: the gateway's PostgreSQL client does not speak TLS in this release, so the
-# database must accept plain connections from the cluster network.
 externalDatabase:
   host: ""
   port: 5432
@@ -335,6 +349,17 @@ externalDatabase:
   existingSecretPasswordKey: password
   # -- ... or holding the complete DATABASE_URL under this key (wins over the parts above).
   existingSecretUrlKey: ""
+  # -- TLS to the database (cenodia 1.18 and later), appended to DATABASE_URL as sslmode=.
+  # require, verify-ca and verify-full all mean verified TLS in the gateway (chain and host
+  # name), against `sslRootCert` or else the system roots; verify-ca and verify-full require
+  # `sslRootCert`. disable, prefer and empty keep a plain connection. With existingSecretUrlKey
+  # put sslmode into that URL instead.
+  sslMode: ""
+  sslRootCert:
+    # -- Existing Secret with the CA bundle (PEM), mounted read-only at /etc/cenodia/db-ca and
+    # passed as DATABASE_SSL_ROOT_CERT.
+    existingSecret: ""
+    key: ca.crt
 
 # ---------------------------------------------------------------------------
 # Redis (optional; shared limits across replicas)
@@ -431,6 +456,14 @@ keycloak:
     password: ""
     existingSecret: ""
     existingSecretKey: password
+    # -- TLS to Keycloak's external database (pgjdbc sslmode in KC_DB_URL). require encrypts
+    # without verifying the server; verify-ca and verify-full verify against `sslRootCert`, which
+    # they require. Empty keeps a plain connection.
+    sslMode: ""
+    sslRootCert:
+      # -- Existing Secret with the CA bundle (PEM), mounted read-only at /etc/cenodia/db-ca.
+      existingSecret: ""
+      key: ca.crt
   # -- Empty: the `resourcesPreset`.
   resources: {}
   podSecurityContext:
@@ -446,6 +479,12 @@ keycloak:
     capabilities:
       drop: ["ALL"]
   extraEnv: []
+  # -- Extra containers and init containers (templated), as for the gateway, for example a
+  # database proxy for Keycloak's own database.
+  extraContainers: []
+  extraInitContainers: []
+  # -- An existing ServiceAccount for the Keycloak pod (empty: the namespace's default).
+  serviceAccountName: ""
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []

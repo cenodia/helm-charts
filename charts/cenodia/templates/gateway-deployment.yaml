@@ -3,6 +3,8 @@
 {{- $authMode := include "cenodia.authMode" . -}}
 {{- $ctx := dict "root" . "component" "gateway" -}}
 {{- include "cenodia.validate" . -}}
+{{- /* The CA bundle of an external database (TLS); the bundled PostgreSQL stays in-namespace and plain. */}}
+{{- $dbCa := and (not .Values.postgresql.enabled) .Values.externalDatabase.sslRootCert.existingSecret -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,12 +36,20 @@ spec:
       {{- end }}
     spec:
       {{- include "cenodia.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.gateway.serviceAccountName }}
+      serviceAccountName: {{ . }}
+      {{- end }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ .Values.gateway.terminationGracePeriodSeconds }}
       securityContext:
         {{- toYaml .Values.gateway.podSecurityContext | nindent 8 }}
-      {{- if .Values.postgresql.enabled }}
+      {{- if or .Values.postgresql.enabled .Values.gateway.extraInitContainers }}
       initContainers:
+        {{- with .Values.gateway.extraInitContainers }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      {{- if .Values.postgresql.enabled }}
         # The bundled database starts in parallel; wait for it so the gateway does not
         # begin with a failing first connection.
         - name: wait-for-db
@@ -139,8 +149,21 @@ spec:
               {{- else if .Values.postgresql.enabled }}
               value: {{ printf "postgres://%s:$(CENODIA_DB_PASSWORD)@%s:5432/%s" .Values.postgresql.username (include "cenodia.dbHost" .) .Values.postgresql.database | quote }}
               {{- else }}
-              value: {{ printf "postgres://%s:$(CENODIA_DB_PASSWORD)@%s:%v/%s" .Values.externalDatabase.username .Values.externalDatabase.host .Values.externalDatabase.port .Values.externalDatabase.database | quote }}
+              {{- $sslQuery := ternary (printf "?sslmode=%s" .Values.externalDatabase.sslMode) "" (ne .Values.externalDatabase.sslMode "") }}
+              value: {{ printf "postgres://%s:$(CENODIA_DB_PASSWORD)@%s:%v/%s%s" .Values.externalDatabase.username .Values.externalDatabase.host .Values.externalDatabase.port .Values.externalDatabase.database $sslQuery | quote }}
               {{- end }}
+            {{- if $dbCa }}
+            - name: DATABASE_SSL_ROOT_CERT
+              value: {{ printf "/etc/cenodia/db-ca/%s" .Values.externalDatabase.sslRootCert.key | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.gateway.adminApiKey.existingSecret }}
+            # Break-glass admin API key, from a Secret you created.
+            - name: GATEWAY_ADMIN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.gateway.adminApiKey.key }}
             {{- end }}
             {{- if .Values.redis.enabled }}
             - name: CENODIA_REDIS_PASSWORD
@@ -224,12 +247,25 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if $dbCa }}
+            - name: db-ca
+              mountPath: /etc/cenodia/db-ca
+              readOnly: true
+            {{- end }}
             {{- with .Values.gateway.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+        {{- with .Values.gateway.extraContainers }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if $dbCa }}
+        - name: db-ca
+          secret:
+            secretName: {{ $dbCa }}
+        {{- end }}
         {{- with .Values.gateway.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

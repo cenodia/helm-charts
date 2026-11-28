@@ -5,6 +5,11 @@ usage: check-render.py ASSERTION... < rendered.yaml
 
   env:<component>:<VAR>=<value>   the main container of the component's workload sets VAR to value
   noenv:<component>:<VAR>         ... does not set VAR
+  secretenv:<component>:<VAR>=<secret>/<key>   ... takes VAR from that Secret key
+  mount:<component>=<path>        the main container mounts a volume at path, read-only
+  containers:<component>=<a,b>    the workload's containers, by name and in order
+  initcontainers:<component>=<a,b>  ... its init containers
+  sa:<component>=<name>           the workload runs as that ServiceAccount
   has:<Kind>:<component>          a resource of that kind and component is rendered
   no:<Kind>:<component>           ... is not rendered
   mem:<component>=<quantity>      the main container requests that much memory
@@ -64,6 +69,30 @@ def main(argv):
             comp, _, var = rest.partition(":")
             if var in env_of(comp):
                 errors.append(f"{comp} sets {var}, but it must not")
+        elif kind == "secretenv":
+            comp, _, assign = rest.partition(":")
+            var, _, want = assign.partition("=")
+            envs = {e["name"]: e for e in main_container(comp).get("env") or []}
+            ref = ((envs.get(var) or {}).get("valueFrom") or {}).get("secretKeyRef") or {}
+            got = f"{ref.get('name')}/{ref.get('key')}" if ref else None
+            if got != want:
+                errors.append(f"{comp} {var}: want the Secret key {want!r}, got {got!r}")
+        elif kind == "mount":
+            comp, _, path = rest.partition("=")
+            mounts = [m for m in main_container(comp).get("volumeMounts") or [] if m.get("mountPath") == path]
+            if not mounts or not mounts[0].get("readOnly"):
+                errors.append(f"{comp} has no read-only mount at {path!r}")
+        elif kind in ("containers", "initcontainers", "sa"):
+            comp, _, want = rest.partition("=")
+            if comp not in workloads:
+                raise SystemExit(f"check-render: no workload for component {comp!r}")
+            pod = workloads[comp]["spec"]["template"]["spec"]
+            if kind == "sa":
+                got = pod.get("serviceAccountName", "")
+            else:
+                got = ",".join(c["name"] for c in pod.get(kind.replace("initc", "initC")) or [])
+            if got != want:
+                errors.append(f"{comp} {kind}: want {want!r}, got {got!r}")
         elif kind in ("has", "no"):
             k, _, comp = rest.partition(":")
             found = any(d.get("kind") == k and component(d) == comp for d in docs)
