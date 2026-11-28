@@ -24,7 +24,7 @@ The chart is in the repository [cenodia/helm-charts](https://github.com/cenodia/
 
 ## Enter the license
 
-- The license must be issued for the exact host (`cenodia.localhost` locally; from 1.18 an online license may also name `localhost` or an IP address). The gateway reports its host to the Hub, which refuses others with `domain_mismatch`, and re-checks every 6 h. The person enters it on the lock screen or puts it into a Secret: [The license](https://github.com/cenodia/helm-charts/blob/main/README.md#the-license).
+- The license must be issued for the exact host (`cenodia.localhost` locally; from 1.18 an online license may also name `localhost` or an IP address). The gateway reports its host to the Hub, which binds the online license to it. The gateway itself reports `domain_mismatch` when the host of `GATEWAY_BASE_URL` is not among the license's domains (host change with an offline file, older license server). It re-checks every 6 h. The person enters it on the lock screen or puts it into a Secret: [The license](https://github.com/cenodia/helm-charts/blob/main/README.md#the-license).
 - Nobody can sign in as Owner (own OIDC or Entra without `roleGroups.OWNER`): [The first administrator](https://github.com/cenodia/helm-charts/blob/main/README.md#the-first-administrator), including the break-glass key in a Secret (`gateway.adminApiKey.existingSecret`, sent as `Authorization: Bearer <key>`).
 
 ## Move to production
