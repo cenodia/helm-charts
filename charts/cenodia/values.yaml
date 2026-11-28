@@ -67,8 +67,8 @@ local:
 
 # -- Requests and limits for every component whose own `resources` is empty:
 #   auto      small in local mode, standard on a real host
-#   small     about 0.8 GiB of requests in total (gateway 64Mi, dashboard 96Mi, PostgreSQL 128Mi,
-#             Keycloak 512Mi with a 1Gi limit, edge 16Mi), so it fits a laptop cluster
+#   small     under 1 GiB of requests in total (gateway 64Mi, dashboard 96Mi, PostgreSQL 128Mi,
+#             Keycloak 640Mi with a 1Gi limit, edge 16Mi), so it fits a laptop cluster
 #   standard  gateway 1Gi, dashboard 256Mi, PostgreSQL 512Mi, Redis 256Mi, Keycloak 1536Mi;
 #             memory limits equal requests
 # A component's own `resources` always wins, as a whole.

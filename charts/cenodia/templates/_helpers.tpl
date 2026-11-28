@@ -153,7 +153,7 @@ small:
   dashboard: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 256Mi}}
   postgresql: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
   redis: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 256Mi}}
-  keycloak: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 1Gi}}
+  keycloak: {requests: {cpu: 100m, memory: 640Mi}, limits: {memory: 1Gi}}
   edge: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
 standard:
   gateway: {requests: {cpu: 250m, memory: 1Gi}, limits: {memory: 1Gi}}
@@ -207,39 +207,42 @@ and never resolve them off the machine. Usage: include "cenodia.isLocalHost" "ce
 {{- end -}}
 
 {{/*
-The edge proxy's Caddyfile. Handle blocks with named matchers keep their order and the bare handle
+The edge proxy's Caddyfile, indented with tabs (Caddy's own format). Handle blocks with named matchers keep their order and the bare handle
 comes last, so: Keycloak on its own local host, the gateway paths (prefix match like the Ingress,
 streamed without buffering), Keycloak's /realms and /resources on the shared origin, the dashboard.
 */}}
 {{- define "cenodia.edgeCaddyfile" -}}
 {
-    admin off
-    auto_https off
-    persist_config off
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		protocols h1
+	}
 }
 
 :8080 {
 {{- if .kcOwnHost }}
-    @keycloak_host host {{ .kcOwnHost }}
-    handle @keycloak_host {
-        reverse_proxy {{ .kc }}
-    }
+	@keycloak_host host {{ .kcOwnHost }}
+	handle @keycloak_host {
+		reverse_proxy {{ .kc }}
+	}
 {{- end }}
-    @gateway path {{ join " " .gwPaths }}
-    handle @gateway {
-        reverse_proxy {{ .gw }} {
-            flush_interval -1
-        }
-    }
+	@gateway path {{ join " " .gwPaths }}
+	handle @gateway {
+		reverse_proxy {{ .gw }} {
+			flush_interval -1
+		}
+	}
 {{- if .sameOrigin }}
-    @keycloak path /realms /realms/* /resources /resources/*
-    handle @keycloak {
-        reverse_proxy {{ .kc }}
-    }
+	@keycloak path /realms /realms/* /resources /resources/*
+	handle @keycloak {
+		reverse_proxy {{ .kc }}
+	}
 {{- end }}
-    handle {
-        reverse_proxy {{ .dash }}
-    }
+	handle {
+		reverse_proxy {{ .dash }}
+	}
 }
 {{- end -}}
 
