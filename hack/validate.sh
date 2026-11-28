@@ -162,6 +162,14 @@ expect_success "http and dev on a localhost name" -f "$real" --set publicUrl=htt
 expect_failure "no pull secret" "No image pull secret is configured" -f "$real" --set 'imagePullSecrets=null'
 expect_success "pull secret from imageCredentials.dockerconfigjson (--set-file)" -f "$real" \
   --set 'imagePullSecrets=null' --set-file imageCredentials.dockerconfigjson=hack/testdata/cenodia-pull.json
+expect_success "pull secret from base64 Docker config JSON" -f "$real" --set 'imagePullSecrets=null' \
+  --set "imageCredentials.dockerconfigjson=$(base64 < hack/testdata/cenodia-pull.json | tr -d '\n')"
+expect_failure "the portal's Secret manifest instead of Docker config JSON" "holds a Kubernetes manifest" \
+  -f "$real" --set-file imageCredentials.dockerconfigjson=hack/testdata/cenodia-pull-secret.yaml
+expect_failure "key.json instead of Docker config JSON" "holds a service-account key" \
+  -f "$real" --set-file imageCredentials.dockerconfigjson=hack/testdata/key.json
+expect_failure "something else instead of Docker config JSON" "must be Docker config JSON" \
+  -f "$real" --set imageCredentials.dockerconfigjson=not-a-credential
 expect_success "mirror registry without pull secret" \
   -f "$real" --set 'imagePullSecrets=null' --set image.registry=mirror.test/cenodia
 
