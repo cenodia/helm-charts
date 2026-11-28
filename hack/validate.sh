@@ -176,6 +176,37 @@ expect_failure "Keycloak on the dashboard's origin on a real host" "must not sha
 expect_failure "the admin console on the shared local origin" "keycloak.exposeAdminConsole" \
   -f "$local" --set keycloak.exposeAdminConsole=true
 
+# Host look-alikes: only localhost and *.localhost (any case) are local, and the effective host is the one
+# of publicUrl when it is set.
+expect_render "a look-alike host is a real host" \
+  "env:gateway:ENVIRONMENT=prod env:gateway:CORS_ORIGIN=https://cenodia.localhost.evil.com" \
+  -f "$real" --set host=cenodia.localhost.evil.com
+expect_render "an upper-case localhost name is local" \
+  "env:gateway:ENVIRONMENT=dev env:gateway:CORS_ORIGIN=$origin env:keycloak:KC_HOSTNAME=$origin" \
+  -f "$local" --set host=CENODIA.LOCALHOST
+expect_failure "a trailing dot makes a real host" "keycloak.host is required for a real host" \
+  -f "$local" --set host=cenodia.localhost.
+expect_render "publicUrl wins over a local host" \
+  "env:gateway:ENVIRONMENT=prod env:gateway:CORS_ORIGIN=https://ai.example.org env:keycloak:KC_HOSTNAME=https://login.example.org" \
+  -f "$local" --set publicUrl=https://ai.example.org --set keycloak.host=login.example.org
+expect_render "publicUrl wins over a real host" \
+  "env:gateway:ENVIRONMENT=dev env:gateway:CORS_ORIGIN=http://cenodia.localhost:9090" \
+  -f "$real" --set publicUrl=http://cenodia.localhost:9090
+# The shared origin is compared on scheme, host and port (default ports normalized, any case).
+expect_failure "Keycloak on the dashboard origin with an explicit :443" "must not share the dashboard's origin" \
+  -f "$real" --set keycloak.publicUrl=https://cenodia.test:443
+expect_failure "Keycloak on the dashboard origin in another case" "must not share the dashboard's origin" \
+  -f "$real" --set keycloak.publicUrl=https://CENODIA.test
+expect_failure "Keycloak on the dashboard host with another port" "must not share the dashboard's origin" \
+  -f "$real" --set keycloak.publicUrl=https://cenodia.test:8443
+expect_failure "a local Keycloak host on a real host" "is a local name" -f "$real" --set keycloak.host=auth.localhost
+# ENVIRONMENT through gateway.env or gateway.extraEnv cannot turn a real host into a development gateway.
+expect_failure "ENVIRONMENT=dev in gateway.env on a real host" "is a development environment" \
+  -f "$real" --set gateway.env.ENVIRONMENT=dev
+expect_failure "ENVIRONMENT=Local in gateway.extraEnv on a real host" "is a development environment" \
+  -f "$real" --set-json 'gateway.extraEnv=[{"name":"ENVIRONMENT","value":"Local"}]'
+expect_success "ENVIRONMENT=dev in gateway.env in local mode" -f "$local" --set gateway.env.ENVIRONMENT=dev
+
 # External PostgreSQL over TLS (gateway 1.18: sslmode in DATABASE_URL, DATABASE_SSL_ROOT_CERT), the
 # same for Keycloak (pgjdbc parameters in KC_DB_URL), and the break-glass admin key from a Secret.
 tls="$chart/ci/external-db-tls-values.yaml"

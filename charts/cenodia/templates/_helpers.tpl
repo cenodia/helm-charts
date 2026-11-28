@@ -93,7 +93,7 @@ topologySpreadConstraints:
 {{- if .Values.publicUrl -}}
 {{- trimSuffix "/" .Values.publicUrl -}}
 {{- else -}}
-{{- $host := required "host or publicUrl must be set" .Values.host -}}
+{{- $host := lower (required "host or publicUrl must be set" .Values.host) -}}
 {{- if include "cenodia.isLocalHost" $host -}}
 {{- include "cenodia.localUrl" (dict "root" . "host" $host) -}}
 {{- else -}}
@@ -122,9 +122,21 @@ topologySpreadConstraints:
 {{- if and (include "cenodia.isLocal" .) .Values.local.edge.enabled -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+An origin as scheme://host:port, lower-cased and with the default port spelled out, so
+https://host, https://host:443 and https://HOST compare equal. Usage: include "cenodia.origin" "https://x"
+*/}}
+{{- define "cenodia.origin" -}}
+{{- $u := urlParse . -}}
+{{- $scheme := lower $u.scheme -}}
+{{- $port := ternary "443" "80" (eq $scheme "https") -}}
+{{- if contains ":" (trimPrefix $u.hostname $u.host) -}}{{- $port = trimPrefix ":" (trimPrefix $u.hostname $u.host) -}}{{- end -}}
+{{- printf "%s://%s:%s" $scheme (lower $u.hostname) $port -}}
+{{- end -}}
+
 {{/* Keycloak serves /realms and /resources on the dashboard's origin (local mode only, see cenodia.validate). */}}
 {{- define "cenodia.keycloakSameOrigin" -}}
-{{- if and .Values.keycloak.enabled (eq (include "cenodia.keycloakPublicUrl" .) (include "cenodia.publicUrl" .)) -}}true{{- end -}}
+{{- if and .Values.keycloak.enabled (eq (include "cenodia.origin" (include "cenodia.keycloakPublicUrl" .)) (include "cenodia.origin" (include "cenodia.publicUrl" .))) -}}true{{- end -}}
 {{- end -}}
 
 {{/* ENVIRONMENT: `auto` is dev in local mode and prod on a real host. */}}
@@ -180,10 +192,11 @@ standard:
 {{- if .Values.keycloak.publicUrl -}}
 {{- trimSuffix "/" .Values.keycloak.publicUrl -}}
 {{- else if .Values.keycloak.host -}}
-{{- if include "cenodia.isLocalHost" .Values.keycloak.host -}}
-{{- include "cenodia.localUrl" (dict "root" . "host" .Values.keycloak.host) -}}
+{{- $kcHost := lower .Values.keycloak.host -}}
+{{- if include "cenodia.isLocalHost" $kcHost -}}
+{{- include "cenodia.localUrl" (dict "root" . "host" $kcHost) -}}
 {{- else -}}
-{{- printf "https://%s" .Values.keycloak.host -}}
+{{- printf "https://%s" $kcHost -}}
 {{- end -}}
 {{- else if include "cenodia.isLocal" . -}}
 {{- include "cenodia.publicUrl" . -}}
@@ -362,13 +375,25 @@ CORS_ORIGIN must be https in a production gateway.
 {{- if and (not (include "cenodia.isDevEnvironment" $env)) (eq (urlParse (include "cenodia.publicUrl" .)).scheme "http") -}}
 {{- fail (printf "gateway.environment=%s is a production environment, and a production gateway refuses the http origin %s (CORS_ORIGIN must be https). Leave gateway.environment at auto for local mode." $env (include "cenodia.publicUrl" .)) -}}
 {{- end -}}
-{{/* Keycloak shares the dashboard's origin in local mode only; on a real host it has its own host. */}}
-{{- if include "cenodia.keycloakSameOrigin" . -}}
-{{- if not (include "cenodia.isLocal" .) -}}
+{{/* Keycloak shares the dashboard's origin in local mode only; on a real host it has its own host name (Ingress and HTTPRoute route by host name, whatever the port). */}}
+{{- if and .Values.keycloak.enabled (not (include "cenodia.isLocal" .)) (eq (lower (include "cenodia.keycloakHost" .)) (lower $host)) -}}
 {{- fail (printf "Keycloak must not share the dashboard's origin (%s) on a real host: set keycloak.host (or keycloak.publicUrl) to its own name." (include "cenodia.publicUrl" .)) -}}
 {{- end -}}
+{{- if include "cenodia.keycloakSameOrigin" . -}}
 {{- if .Values.keycloak.exposeAdminConsole -}}
 {{- fail "keycloak.exposeAdminConsole needs Keycloak on its own host (keycloak.host): on the dashboard's origin only /realms and /resources can reach Keycloak. Use the port-forward to the admin console instead." -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.keycloak.enabled (not (include "cenodia.isLocal" .)) (include "cenodia.isLocalHost" (include "cenodia.keycloakHost" .)) -}}
+{{- fail (printf "keycloak.host %s is a local name (localhost or *.localhost), but %s is a real host: Keycloak needs its own real host name there, served over https." (include "cenodia.keycloakHost" .) $host) -}}
+{{- end -}}
+{{/* ENVIRONMENT set directly through gateway.env or gateway.extraEnv follows the same rule as gateway.environment. */}}
+{{- $envOverrides := list -}}
+{{- if hasKey .Values.gateway.env "ENVIRONMENT" }}{{ $envOverrides = append $envOverrides (toString .Values.gateway.env.ENVIRONMENT) }}{{ end -}}
+{{- range .Values.gateway.extraEnv }}{{ if and (eq (toString .name) "ENVIRONMENT") (hasKey . "value") }}{{ $envOverrides = append $envOverrides (toString .value) }}{{ end }}{{ end -}}
+{{- range $envOverrides -}}
+{{- if and (include "cenodia.isDevEnvironment" .) (not (include "cenodia.isLocal" $)) -}}
+{{- fail (printf "ENVIRONMENT=%s (set in gateway.env or gateway.extraEnv) is a development environment, allowed only in local mode (host localhost or *.localhost). The host %s is a real host: remove it and leave gateway.environment at auto." . $host) -}}
 {{- end -}}
 {{- end -}}
 {{/* TLS to an external database: the verify modes need the CA bundle, and a URL from a Secret carries its own sslmode. */}}
