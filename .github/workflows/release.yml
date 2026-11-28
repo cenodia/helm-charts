@@ -1,0 +1,127 @@
+name: release
+
+# Publishes the chart to the cenodia Artifact Registry as an OCI artifact when a tag
+# chart-v<version> is pushed. The tag must equal `version` in charts/cenodia/Chart.yaml and
+# an existing version is never overwritten. The publish is skipped while the repository
+# variable CENODIA_REGISTRY is unset. Repository variables (no secrets):
+#   CENODIA_REGISTRY            europe-west3-docker.pkg.dev/<project>/cenodia
+#   CENODIA_GCP_PROJECT_NUMBER, CENODIA_GCP_WIF_POOL, CENODIA_GCP_WIF_PROVIDER,
+#   CENODIA_GCP_SERVICE_ACCOUNT
+# The chart lands at oci://${CENODIA_REGISTRY}/charts/cenodia.
+
+on:
+  push:
+    tags: ["chart-v*"]
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v3.18.4
+  KUBECONFORM_VERSION: v0.8.0
+
+jobs:
+  gate:
+    name: publish gate
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          REGISTRY: ${{ vars.CENODIA_REGISTRY }}
+        run: |
+          if [ -n "${REGISTRY}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CENODIA_REGISTRY is not set: the chart is validated but not published."
+          fi
+
+  validate:
+    name: validate the chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Install PyYAML (used by hack/check-refs.py)
+        run: pip install --disable-pip-version-check pyyaml==6.0.2
+
+      - name: Install kubeconform
+        run: |
+          set -euo pipefail
+          base="https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}"
+          curl -fsSLO "${base}/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO "${base}/CHECKSUMS"
+          grep ' kubeconform-linux-amd64.tar.gz$' CHECKSUMS | sha256sum -c -
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
+
+      - name: Tag matches the chart version
+        run: hack/check-chart-tag.sh
+
+      - name: Lint, render and validate every combination
+        run: hack/validate.sh
+
+  publish:
+    name: publish the chart
+    needs: [gate, validate]
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GCP Workload Identity Federation (OIDC)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Tag matches the chart version
+        id: version
+        run: echo "version=$(hack/check-chart-tag.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: >-
+            projects/${{ vars.CENODIA_GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ vars.CENODIA_GCP_WIF_POOL }}/providers/${{ vars.CENODIA_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.CENODIA_GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Log in to the registry
+        env:
+          REGISTRY: ${{ vars.CENODIA_REGISTRY }}
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          host="${REGISTRY%%/*}"
+          printf '%s' "${TOKEN}" | helm registry login "${host}" --username oauth2accesstoken --password-stdin
+
+      - name: Refuse to overwrite a published version
+        env:
+          REGISTRY: ${{ vars.CENODIA_REGISTRY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if helm pull "oci://${REGISTRY}/charts/cenodia" --version "${VERSION}" --destination "$(mktemp -d)" >/dev/null 2>&1; then
+            echo "::error::chart cenodia ${VERSION} is already published; bump the version in Chart.yaml and tag again."
+            exit 1
+          fi
+
+      - name: Package and push
+        env:
+          REGISTRY: ${{ vars.CENODIA_REGISTRY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          helm package charts/cenodia --destination "${RUNNER_TEMP}/pkg"
+          helm push "${RUNNER_TEMP}/pkg/cenodia-${VERSION}.tgz" "oci://${REGISTRY}/charts"
