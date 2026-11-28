@@ -334,10 +334,15 @@ if [[ "$(readlink .claude/skills/cenodia-helm)" != ../../skills/cenodia-helm ]] 
   echo "   .claude/skills/cenodia-helm must be a symlink to ../../skills/cenodia-helm" >&2
   failed=1
 fi
-if [[ "$(sed -n 1p "$skill")" != "---" ]] || ! grep -q '^name: cenodia-helm$' "$skill" || ! grep -q '^description: .*Use when' "$skill"; then
-  echo "   $skill needs frontmatter with name: cenodia-helm and a description that says when to use it" >&2
+if [[ "$(sed -n 1p "$skill")" != "---" ]] || ! grep -q '^name: cenodia-helm$' "$skill" || ! grep -q '^description: .*Use when' "$skill" \
+  || ! grep -q 'Never handle secrets in the conversation' "$skill"; then
+  echo "   $skill needs frontmatter (name: cenodia-helm, a description that says when to use it) and the secrets rule" >&2
   failed=1
 fi
-python3 hack/check-links.py README.md charts/cenodia/README.md "$skill" || failed=1
+python3 hack/check-links.py README.md charts/cenodia/README.md "$skill" .claude/skills/cenodia-helm/SKILL.md || failed=1
+if grep -n '](\.\./\|](\./' "$skill" charts/cenodia/README.md; then
+  echo "   the skill and the packaged chart README link with https://github.com/cenodia/helm-charts/blob/main/... (they are read from other places)" >&2
+  failed=1
+fi
 
 exit "$failed"
