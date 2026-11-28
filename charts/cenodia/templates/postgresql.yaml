@@ -82,7 +82,7 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 6
           resources:
-            {{- toYaml .Values.postgresql.resources | nindent 12 }}
+            {{- include "cenodia.resources" (dict "root" . "component" "postgresql" "resources" .Values.postgresql.resources) | nindent 12 }}
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data

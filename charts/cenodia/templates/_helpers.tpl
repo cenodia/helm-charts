@@ -88,12 +88,82 @@ topologySpreadConstraints:
 {{- end }}
 {{- end -}}
 
-{{/* Public URLs */}}
+{{/* Public URLs. In local mode (a localhost or *.localhost host) the default is http on local.port. */}}
 {{- define "cenodia.publicUrl" -}}
 {{- if .Values.publicUrl -}}
 {{- trimSuffix "/" .Values.publicUrl -}}
 {{- else -}}
-{{- printf "https://%s" (required "host or publicUrl must be set" .Values.host) -}}
+{{- $host := required "host or publicUrl must be set" .Values.host -}}
+{{- if include "cenodia.isLocalHost" $host -}}
+{{- include "cenodia.localUrl" (dict "root" . "host" $host) -}}
+{{- else -}}
+{{- printf "https://%s" $host -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* http://<host>:<local.port>, without the port for 80. Usage: include "cenodia.localUrl" (dict "root" . "host" "x.localhost") */}}
+{{- define "cenodia.localUrl" -}}
+{{- $port := int .root.Values.local.port -}}
+{{- if eq $port 80 -}}
+{{- printf "http://%s" .host -}}
+{{- else -}}
+{{- printf "http://%s:%d" .host $port -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Local mode: the effective public host is localhost or *.localhost. */}}
+{{- define "cenodia.isLocal" -}}
+{{- include "cenodia.isLocalHost" (include "cenodia.publicHost" .) -}}
+{{- end -}}
+
+{{/* The bundled edge proxy runs in local mode only. */}}
+{{- define "cenodia.edgeEnabled" -}}
+{{- if and (include "cenodia.isLocal" .) .Values.local.edge.enabled -}}true{{- end -}}
+{{- end -}}
+
+{{/* Keycloak serves /realms and /resources on the dashboard's origin (local mode only, see cenodia.validate). */}}
+{{- define "cenodia.keycloakSameOrigin" -}}
+{{- if and .Values.keycloak.enabled (eq (include "cenodia.keycloakPublicUrl" .) (include "cenodia.publicUrl" .)) -}}true{{- end -}}
+{{- end -}}
+
+{{/* ENVIRONMENT: `auto` is dev in local mode and prod on a real host. */}}
+{{- define "cenodia.environment" -}}
+{{- if eq .Values.gateway.environment "auto" -}}
+{{- ternary "dev" "prod" (eq (include "cenodia.isLocal" .) "true") -}}
+{{- else -}}
+{{- .Values.gateway.environment -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Requests and limits: the component's own `resources` when set, else the preset (resourcesPreset:
+auto is small in local mode, standard on a real host).
+Usage: include "cenodia.resources" (dict "root" . "component" "gateway" "resources" .Values.gateway.resources)
+*/}}
+{{- define "cenodia.resources" -}}
+{{- if .resources -}}
+{{- toYaml .resources -}}
+{{- else -}}
+{{- $preset := .root.Values.resourcesPreset -}}
+{{- if eq $preset "auto" -}}{{- $preset = ternary "small" "standard" (eq (include "cenodia.isLocal" .root) "true") -}}{{- end -}}
+{{- $presets := `
+small:
+  gateway: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 1Gi}}
+  dashboard: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 256Mi}}
+  postgresql: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+  redis: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 256Mi}}
+  keycloak: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 1Gi}}
+  edge: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+standard:
+  gateway: {requests: {cpu: 250m, memory: 1Gi}, limits: {memory: 1Gi}}
+  dashboard: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 256Mi}}
+  postgresql: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 512Mi}}
+  redis: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 256Mi}}
+  keycloak: {requests: {cpu: 250m, memory: 1536Mi}, limits: {memory: 1536Mi}}
+  edge: {requests: {cpu: 25m, memory: 32Mi}, limits: {memory: 128Mi}}
+` | fromYaml -}}
+{{- toYaml (index $presets $preset .component) -}}
 {{- end -}}
 {{- end -}}
 
@@ -110,7 +180,13 @@ topologySpreadConstraints:
 {{- if .Values.keycloak.publicUrl -}}
 {{- trimSuffix "/" .Values.keycloak.publicUrl -}}
 {{- else if .Values.keycloak.host -}}
+{{- if include "cenodia.isLocalHost" .Values.keycloak.host -}}
+{{- include "cenodia.localUrl" (dict "root" . "host" .Values.keycloak.host) -}}
+{{- else -}}
 {{- printf "https://%s" .Values.keycloak.host -}}
+{{- end -}}
+{{- else if include "cenodia.isLocal" . -}}
+{{- include "cenodia.publicUrl" . -}}
 {{- else -}}
 {{- fail (printf "keycloak.host is required for a real host (%s): Keycloak must not share the dashboard's origin in production. Set keycloak.host (or keycloak.publicUrl) to its own name, or turn Keycloak off and use oidc.* or entra.*." (include "cenodia.publicHost" .)) -}}
 {{- end -}}
@@ -128,6 +204,43 @@ and never resolve them off the machine. Usage: include "cenodia.isLocalHost" "ce
 {{/* The gateway's own rule: these ENVIRONMENT values are development, everything else production. */}}
 {{- define "cenodia.isDevEnvironment" -}}
 {{- if has (lower (trim .)) (list "dev" "development" "local" "test") -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The edge proxy's Caddyfile. Handle blocks with named matchers keep their order and the bare handle
+comes last, so: Keycloak on its own local host, the gateway paths (prefix match like the Ingress,
+streamed without buffering), Keycloak's /realms and /resources on the shared origin, the dashboard.
+*/}}
+{{- define "cenodia.edgeCaddyfile" -}}
+{
+    admin off
+    auto_https off
+    persist_config off
+}
+
+:8080 {
+{{- if .kcOwnHost }}
+    @keycloak_host host {{ .kcOwnHost }}
+    handle @keycloak_host {
+        reverse_proxy {{ .kc }}
+    }
+{{- end }}
+    @gateway path {{ join " " .gwPaths }}
+    handle @gateway {
+        reverse_proxy {{ .gw }} {
+            flush_interval -1
+        }
+    }
+{{- if .sameOrigin }}
+    @keycloak path /realms /realms/* /resources /resources/*
+    handle @keycloak {
+        reverse_proxy {{ .kc }}
+    }
+{{- end }}
+    handle {
+        reverse_proxy {{ .dash }}
+    }
+}
 {{- end -}}
 
 {{/* Which identity provider is wired: keycloak, oidc, entra or none */}}
@@ -239,8 +352,21 @@ CORS_ORIGIN must be https in a production gateway.
 {{- end -}}
 {{- end -}}
 {{- $host := include "cenodia.publicHost" . -}}
-{{- if and (include "cenodia.isDevEnvironment" .Values.gateway.environment) (not (include "cenodia.isLocalHost" $host)) -}}
-{{- fail (printf "gateway.environment=%s is a development environment, allowed only in local mode (host localhost or *.localhost). The host %s is a real host: leave gateway.environment at its default." .Values.gateway.environment $host) -}}
+{{- $env := include "cenodia.environment" . -}}
+{{- if and (include "cenodia.isDevEnvironment" $env) (not (include "cenodia.isLocal" .)) -}}
+{{- fail (printf "gateway.environment=%s is a development environment, allowed only in local mode (host localhost or *.localhost). The host %s is a real host: leave gateway.environment at auto." $env $host) -}}
+{{- end -}}
+{{- if and (not (include "cenodia.isDevEnvironment" $env)) (eq (urlParse (include "cenodia.publicUrl" .)).scheme "http") -}}
+{{- fail (printf "gateway.environment=%s is a production environment, and a production gateway refuses the http origin %s (CORS_ORIGIN must be https). Leave gateway.environment at auto for local mode." $env (include "cenodia.publicUrl" .)) -}}
+{{- end -}}
+{{/* Keycloak shares the dashboard's origin in local mode only; on a real host it has its own host. */}}
+{{- if include "cenodia.keycloakSameOrigin" . -}}
+{{- if not (include "cenodia.isLocal" .) -}}
+{{- fail (printf "Keycloak must not share the dashboard's origin (%s) on a real host: set keycloak.host (or keycloak.publicUrl) to its own name." (include "cenodia.publicUrl" .)) -}}
+{{- end -}}
+{{- if .Values.keycloak.exposeAdminConsole -}}
+{{- fail "keycloak.exposeAdminConsole needs Keycloak on its own host (keycloak.host): on the dashboard's origin only /realms and /resources can reach Keycloak. Use the port-forward to the admin console instead." -}}
+{{- end -}}
 {{- end -}}
 {{/* The images are private: without a pull secret every pod ends in ImagePullBackOff. */}}
 {{- $pullSecrets := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets | default list -}}

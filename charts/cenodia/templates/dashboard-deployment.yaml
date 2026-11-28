@@ -119,7 +119,7 @@ spec:
           readinessProbe:
             {{- toYaml .Values.dashboard.readinessProbe | nindent 12 }}
           resources:
-            {{- toYaml .Values.dashboard.resources | nindent 12 }}
+            {{- include "cenodia.resources" (dict "root" . "component" "dashboard" "resources" .Values.dashboard.resources) | nindent 12 }}
           volumeMounts:
             - name: public
               mountPath: /app/public

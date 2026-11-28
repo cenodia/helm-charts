@@ -191,6 +191,9 @@ spec:
             {{- end }}
             - name: KC_HEALTH_ENABLED
               value: "true"
+            # One replica: a local cache, no cluster discovery.
+            - name: KC_CACHE
+              value: {{ .Values.keycloak.cache | quote }}
             {{- with .Values.keycloak.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -209,7 +212,7 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 6
           resources:
-            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+            {{- include "cenodia.resources" (dict "root" . "component" "keycloak" "resources" .Values.keycloak.resources) | nindent 12 }}
           volumeMounts:
             - name: quarkus
               mountPath: /opt/keycloak/lib/quarkus

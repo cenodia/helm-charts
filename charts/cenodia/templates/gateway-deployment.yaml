@@ -85,7 +85,7 @@ spec:
             - name: LOG_LEVEL
               value: {{ .Values.gateway.logLevel | quote }}
             - name: ENVIRONMENT
-              value: {{ .Values.gateway.environment | quote }}
+              value: {{ include "cenodia.environment" . | quote }}
             - name: CORS_ORIGIN
               value: {{ $publicUrl | quote }}
             - name: GATEWAY_BASE_URL
@@ -220,7 +220,7 @@ spec:
           readinessProbe:
             {{- toYaml .Values.gateway.readinessProbe | nindent 12 }}
           resources:
-            {{- toYaml .Values.gateway.resources | nindent 12 }}
+            {{- include "cenodia.resources" (dict "root" . "component" "gateway" "resources" .Values.gateway.resources) | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp

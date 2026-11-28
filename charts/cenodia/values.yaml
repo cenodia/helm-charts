@@ -1,20 +1,78 @@
 # Default values for the cenodia chart.
 #
-# The defaults give a complete, self-contained install: gateway, dashboard,
-# PostgreSQL and Keycloak. Two things are always yours to set: `host` and
-# `keycloak.host` (or `publicUrl` / `keycloak.publicUrl`), plus the license.
+# The defaults give a complete, self-contained install in local mode: gateway, dashboard,
+# PostgreSQL, Keycloak and a small edge proxy on http://cenodia.localhost:8080, reached through
+# one `kubectl port-forward`. The images are private, so the registry credential is always yours
+# to give (`imageCredentials.dockerconfigjson` or `imagePullSecrets`). For production set a real
+# `host` (and `keycloak.host`, or your own OIDC or Entra): that switches local mode off.
 
 nameOverride: ""
 fullnameOverride: ""
 
-# -- Public address of cenodia (dashboard and API share one host).
-# The gateway needs it for CORS_ORIGIN, GATEWAY_BASE_URL and GATEWAY_DASHBOARD_URL,
+# -- Public host of cenodia (dashboard and API share one host); it must equal the domain of
+# your license. The gateway needs it for CORS_ORIGIN, GATEWAY_BASE_URL and GATEWAY_DASHBOARD_URL,
 # the dashboard for its API address, and Keycloak for the redirect URIs.
-host: cenodia.example.com
-# -- Optional full origin override, for example "https://ai.example.org" or
-# "http://localhost:8080" (evaluation). Empty means "https://<host>". When set, its host is
-# what the Ingress, the HTTPRoute, CORS and the realm use (`host` is then ignored).
+#   localhost or *.localhost (the default): local mode, see `local`.
+#   any other host: a real host. https, ENVIRONMENT=prod, Keycloak on its own `keycloak.host`,
+#   exposure through `ingress` or `httpRoute`. The chart refuses http and a development
+#   ENVIRONMENT there.
+host: cenodia.localhost
+# -- Optional full origin override, for example "https://ai.example.org". Empty means
+# "https://<host>" on a real host and "http://<host>:<local.port>" in local mode. When set, its
+# host is what the Ingress, the HTTPRoute, CORS and the realm use (`host` is then ignored).
 publicUrl: ""
+
+# -- Local mode: the effective host is localhost or *.localhost. Browsers treat such a host as a
+# secure context over plain http and never resolve it off the machine. The chart then derives
+# ENVIRONMENT=dev (never DEV MODE: people still sign in), puts Keycloak on the same origin, and
+# serves dashboard, API and Keycloak through the edge proxy below. Nothing is published outside
+# the cluster: you reach it with the `kubectl port-forward` the install notes print.
+local:
+  # -- The port in the browser: the public URL is http://<host>:<port> (port 80 adds no port).
+  # It is part of every URL, the token issuer and the realm's redirect URIs, so the local port of
+  # `kubectl port-forward` must be this port. Behind a local ingress controller on port 80, set 80.
+  port: 8080
+  edge:
+    # -- A small reverse proxy (Caddy) that serves the dashboard, the API (exposure.gatewayPaths)
+    # and Keycloak (/realms, /resources) on one origin, behind a ClusterIP Service. Only rendered
+    # in local mode. Set false when you expose local mode through your own Ingress or HTTPRoute.
+    enabled: true
+    image:
+      registry: docker.io
+      repository: library/caddy
+      tag: 2.10.2-alpine
+      # -- Pinned multi-arch index digest of the tag. Mirror both for air-gapped installs.
+      digest: sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    # -- Empty: the `resourcesPreset`.
+    resources: {}
+    podAnnotations: {}
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      seccompProfile:
+        type: RuntimeDefault
+    # -- The Caddy binary carries the file capability cap_net_bind_service; without
+    # NET_BIND_SERVICE in the bounding set the kernel refuses to run it. Pod Security
+    # "restricted" allows exactly this one.
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+        add: ["NET_BIND_SERVICE"]
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+# -- Requests and limits for every component whose own `resources` is empty:
+#   auto      small in local mode, standard on a real host
+#   small     about 0.8 GiB of requests in total (gateway 64Mi, dashboard 96Mi, PostgreSQL 128Mi,
+#             Keycloak 512Mi with a 1Gi limit, edge 16Mi), so it fits a laptop cluster
+#   standard  gateway 1Gi, dashboard 256Mi, PostgreSQL 512Mi, Redis 256Mi, Keycloak 1536Mi;
+#             memory limits equal requests
+# A component's own `resources` always wins, as a whole.
+resourcesPreset: auto
 
 image:
   # -- Registry and repository prefix of both images. Override it to use a mirror
@@ -73,9 +131,11 @@ gateway:
   # -- Replicas. Above one, enable Redis (redis.enabled or REDIS_URL): without it
   # rate limits and budgets are enforced per pod.
   replicaCount: 1
-  # -- production or dev. Production requires an https publicUrl. For a plain
-  # http evaluation set `dev` and an http `publicUrl`.
-  environment: prod
+  # -- ENVIRONMENT. `auto` derives it: dev in local mode, prod on a real host. dev only lifts the
+  # https checks of a production gateway (and allows http provider endpoints); people still sign
+  # in. The chart refuses a development value (dev, development, local, test) on a real host, and
+  # a production value with an http publicUrl.
+  environment: auto
   logLevel: info
   # -- true lets admins register providers in the dashboard. Unset, only the admin
   # API key can (Terraform style).
@@ -105,12 +165,8 @@ gateway:
     type: ClusterIP
     port: 8080
     annotations: {}
-  resources:
-    requests:
-      cpu: 250m
-      memory: 1Gi
-    limits:
-      memory: 1Gi
+  # -- Empty: the `resourcesPreset`.
+  resources: {}
   # -- Seconds. The gateway drains for 15 s by default; keep this above it.
   terminationGracePeriodSeconds: 45
   podSecurityContext:
@@ -182,12 +238,8 @@ dashboard:
     type: ClusterIP
     port: 3000
     annotations: {}
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      memory: 256Mi
+  # -- Empty: the `resourcesPreset`.
+  resources: {}
   terminationGracePeriodSeconds: 30
   # -- The image's entrypoint writes public/env.js (the runtime configuration) at start.
   # With a read-only root filesystem an init container copies public/ into an emptyDir
@@ -249,12 +301,8 @@ postgresql:
     size: 8Gi
     storageClass: ""
     accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      cpu: 250m
-      memory: 512Mi
-    limits:
-      memory: 512Mi
+  # -- Empty: the `resourcesPreset`.
+  resources: {}
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 70
@@ -302,12 +350,8 @@ redis:
     tag: 8.1.12-alpine
   # -- Existing Secret with the key `password` instead of the generated one.
   existingSecret: ""
-  resources:
-    requests:
-      cpu: 50m
-      memory: 256Mi
-    limits:
-      memory: 256Mi
+  # -- Empty: the `resourcesPreset`.
+  resources: {}
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 999
@@ -335,10 +379,14 @@ keycloak:
     repository: keycloak/keycloak
     tag: "26.8.2"
   # -- Own host. Keycloak puts this URL into every token (`iss`) and every redirect,
-  # so it must be the address browsers use.
-  host: keycloak.example.com
+  # so it must be the address browsers use. Required on a real host. Empty in local mode:
+  # Keycloak shares the dashboard's origin (/realms, /resources).
+  host: ""
   # -- Optional full origin override (default "https://<keycloak.host>").
   publicUrl: ""
+  # -- KC_CACHE. The chart runs one Keycloak replica, so `local` skips the cluster discovery
+  # (JGroups) that only slows a restart down. `ispn` is Keycloak's clustered default.
+  cache: local
   # -- The admin console is not published by default: only /realms and /resources reach
   # Keycloak from outside. (/realms/master stays reachable, because the port-forwarded
   # console signs in through the public host.) Reach the console with
@@ -383,12 +431,8 @@ keycloak:
     password: ""
     existingSecret: ""
     existingSecretKey: password
-  resources:
-    requests:
-      cpu: 250m
-      memory: 1536Mi
-    limits:
-      memory: 1536Mi
+  # -- Empty: the `resourcesPreset`.
+  resources: {}
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 1000
@@ -517,9 +561,10 @@ networkPolicy:
   enabled: true
   # -- Peers allowed to reach the gateway, dashboard and Keycloak, as NetworkPolicyPeer
   # objects. Empty means any source, which also admits load balancers that are not pods
-  # (ALB in IP mode, AGIC, GKE NEG health checks). If you restrict it, add them as
-  # `ipBlock` entries next to your ingress controller's namespaceSelector.
+  # (ALB in IP mode, Application Gateway for Containers, GKE health checks). If you restrict it,
+  # add them as `ipBlock` entries next to your ingress controller's namespaceSelector. In local
+  # mode with the edge proxy, empty means the edge proxy only.
   allowFrom: []
   #  - namespaceSelector:
   #      matchLabels:
-  #        kubernetes.io/metadata.name: ingress-nginx
+  #        kubernetes.io/metadata.name: traefik

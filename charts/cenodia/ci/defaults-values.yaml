@@ -1,7 +1,4 @@
-# The chart defaults on a real host: host, keycloak.host and a pull secret (the images are
-# private). The guard tests in hack/validate.sh start from this file.
-host: cenodia.test
-keycloak:
-  host: auth.cenodia.test
-imagePullSecrets:
-  - name: cenodia-pull
+# The one command: the chart defaults (local mode on cenodia.localhost) plus the registry
+# credential, which the README passes with --set-file imageCredentials.dockerconfigjson=cenodia-pull.json.
+imageCredentials:
+  dockerconfigjson: '{"auths":{"registry.example.test":{"auth":"dXNlcjpwYXNz"}}}'

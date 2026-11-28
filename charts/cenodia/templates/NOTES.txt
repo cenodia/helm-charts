@@ -1,25 +1,42 @@
-cenodia {{ .Chart.AppVersion }} is deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+{{- $ns := .Release.Namespace -}}
+{{- $url := include "cenodia.publicUrl" . -}}
+cenodia {{ .Chart.AppVersion }} is deployed as release "{{ .Release.Name }}" in namespace "{{ $ns }}".
+{{- if include "cenodia.isLocal" . }}
+
+LOCAL MODE ({{ include "cenodia.publicHost" . }}: plain http on this machine, ENVIRONMENT={{ include "cenodia.environment" . }})
+{{- if include "cenodia.edgeEnabled" . }}
+  1. Forward the port and keep the command running:
+       kubectl -n {{ $ns }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "edge") }} {{ .Values.local.port }}:8080
+  2. Open {{ $url }} in Chrome, Firefox or Edge.
+     Keep the local port {{ .Values.local.port }}: the sign-in addresses carry it.
+{{- if and .Values.keycloak.enabled .Values.keycloak.initialUser.enabled }}
+  3. Sign in as "{{ .Values.keycloak.initialUser.username }}" (role Owner). The temporary password, which you change at the first sign-in:
+       kubectl -n {{ $ns }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
+{{- end }}
+{{- else }}
+  local.edge.enabled is false: serve {{ $url }} through your own Ingress or HTTPRoute
+  (with Keycloak on the same origin, /realms and /resources go to Keycloak).
+{{- end }}
+{{- end }}
 
 URLs
-  Dashboard and API : {{ include "cenodia.publicUrl" . }}
-  OpenAI-style base : {{ include "cenodia.publicUrl" . }}/v1
+  Dashboard and API : {{ $url }}
+  OpenAI-style base : {{ $url }}/v1
 {{- if .Values.keycloak.enabled }}
   Keycloak          : {{ include "cenodia.keycloakPublicUrl" . }}  (realm "cenodia"{{ if not .Values.keycloak.exposeAdminConsole }}; admin console not published{{ end }})
 {{- end }}
-{{- if not (or .Values.ingress.enabled .Values.httpRoute.enabled) }}
+{{- if and (not (include "cenodia.isLocal" .)) (not (or .Values.ingress.enabled .Values.httpRoute.enabled)) }}
 
-No Ingress or HTTPRoute is enabled. Reach the services from your machine with:
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "dashboard") }} 3000:{{ .Values.dashboard.service.port }}
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "gateway") }} 8080:{{ .Values.gateway.service.port }}
-or enable `ingress` or `httpRoute` (see the README). Sign-in only works on the public
-address you configured (`host` / `publicUrl`).
+No Ingress or HTTPRoute is enabled. Expose {{ $url }} yourself (gateway paths to the gateway,
+everything else to the dashboard, see the README) or enable `ingress` or `httpRoute`. Sign-in
+only works on the public address you configured (`host` / `publicUrl`).
 {{- end }}
 {{- if .Values.keycloak.enabled }}
 
 Keycloak
   Admin console user : {{ .Values.keycloak.admin.username }}
   Admin password     : kubectl -n {{ .Release.Namespace }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.admin-password}' | base64 -d; echo
-{{- if .Values.keycloak.initialUser.enabled }}
+{{- if and .Values.keycloak.initialUser.enabled (not (include "cenodia.edgeEnabled" .)) }}
   Dashboard sign-in  : user "{{ .Values.keycloak.initialUser.username }}" (gateway role Owner)
   Its password       : (temporary: Keycloak asks you to change it at the first sign-in) kubectl -n {{ .Release.Namespace }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
 {{- end }}
@@ -28,8 +45,8 @@ The admin console is not published. Reach it with
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "keycloak") }} 8081:8080
 and open {{ .Values.keycloak.adminConsoleUrl }}
 {{- end }}
-The realm is imported on Keycloak's first start only. If you change `host` or
-`keycloak.host` later, update the "cenodia-dashboard" client in the Keycloak console.
+The realm is imported on Keycloak's first start only. If you change `host`, `keycloak.host`
+or `local.port` later, update the "cenodia-dashboard" client in the Keycloak console.
 {{- else if eq (include "cenodia.authMode" .) "none" }}
 
 WARNING: no identity provider is configured (keycloak.enabled=false, oidc.issuer and
@@ -39,9 +56,9 @@ through values or through your own environment (gateway.extraEnv, dashboard.extr
 {{- if not (or .Values.license.key .Values.license.existingSecret) }}
 
 License
-  No license is set. The dashboard and the admin API stay locked ("403 license_locked")
-  until you set `license.key` (or `license.existingSecret`), or enter the key on the lock
-  screen. AI traffic is never refused.
+  No license is set. The dashboard and the admin API stay locked ("403 license_locked") until the
+  first administrator enters the key on the lock screen, or you set `license.key` (or
+  `license.existingSecret`). The license must be issued for the domain "{{ include "cenodia.publicHost" . }}".
 {{- end }}
 
 Registry

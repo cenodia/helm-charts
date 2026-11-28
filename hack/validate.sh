@@ -23,6 +23,8 @@ schemas=(
 # name:values-file ("-" renders the defaults)
 combos=(
   "defaults:ci/defaults-values.yaml"
+  "real-host:ci/real-host-values.yaml"
+  "local-ingress:ci/local-ingress-values.yaml"
   "external-db:ci/external-db-values.yaml"
   "external-db-url:ci/external-db-url-values.yaml"
   "external-db-password:ci/external-db-password-values.yaml"
@@ -35,11 +37,10 @@ combos=(
   "redis-hpa-pdb-networkpolicy:ci/redis-values.yaml"
   "ingress:ci/ingress-values.yaml"
   "httproute:ci/httproute-values.yaml"
-  "smoke:ci/smoke-values.yaml"
   "quickstart:ci/quickstart-values.yaml"
 )
 
-helm lint "$chart" -f "$chart/ci/defaults-values.yaml"
+helm lint "$chart" -f "$chart/ci/real-host-values.yaml"
 
 failed=0
 for combo in "${combos[@]}"; do
@@ -66,9 +67,11 @@ for combo in "${combos[@]}"; do
   fi
 done
 
-# Guards that must refuse a render. Every case starts from defaults-values.yaml (a real host), so
-# the example-host guard cannot mask or stand in for the guard under test.
-defaults="$chart/ci/defaults-values.yaml"
+# Guards that must refuse a render. Most cases start from real-host-values.yaml (a real host with a
+# pull secret), the local-mode cases from defaults-values.yaml (the one command), so no other guard
+# can mask or stand in for the guard under test.
+real="$chart/ci/real-host-values.yaml"
+local="$chart/ci/defaults-values.yaml"
 # expect_failure DESCRIPTION PATTERN ARGS...: the render must fail AND say PATTERN, so a guard
 # test cannot pass because of an unrelated error.
 expect_failure() {
@@ -85,6 +88,20 @@ expect_failure() {
     failed=1
   fi
 }
+# expect_render DESCRIPTION "ASSERTIONS" ARGS...: the render must succeed and satisfy every
+# hack/check-render.py assertion (space separated).
+expect_render() {
+  local description="$1" assertions="$2"
+  shift 2
+  echo "== must render with: $description"
+  local out
+  if ! out="$(helm template "$release" "$chart" --namespace cenodia "$@")"; then
+    failed=1
+    return
+  fi
+  # shellcheck disable=SC2086 # one word per assertion
+  python3 hack/check-render.py $assertions <<<"$out" || failed=1
+}
 expect_success() {
   local description="$1"
   shift
@@ -95,42 +112,67 @@ expect_success() {
 }
 
 # `lookup` cannot work under Argo CD: generating secrets there would change them on every sync.
-expect_failure "generated secrets under Argo CD" "looks like an Argo CD render" -f "$defaults" --api-versions argoproj.io/v1alpha1
+expect_failure "generated secrets under Argo CD" "looks like an Argo CD render" -f "$real" --api-versions argoproj.io/v1alpha1
 expect_success "generated secrets under Argo CD with secrets.allowGenerated" \
-  -f "$defaults" --api-versions argoproj.io/v1alpha1 --set secrets.allowGenerated=true
+  -f "$real" --api-versions argoproj.io/v1alpha1 --set secrets.allowGenerated=true
 expect_success "existing secrets under Argo CD" \
   --api-versions argoproj.io/v1alpha1 -f "$chart/ci/existing-secrets-values.yaml"
 # An upgrade that cannot find the generated Secret must not draw new keys.
-expect_failure "an upgrade that cannot find the generated secrets" "on an upgrade" -f "$defaults" --is-upgrade
+expect_failure "an upgrade that cannot find the generated secrets" "on an upgrade" -f "$real" --is-upgrade
 expect_success "an upgrade with existing secrets" --is-upgrade -f "$chart/ci/existing-secrets-values.yaml"
 # No database configured: the gateway would fall back to Cosmos DB and exit.
-expect_failure "no database" "No database is configured" -f "$defaults" --set postgresql.enabled=false --set keycloak.enabled=false
+expect_failure "no database" "No database is configured" -f "$real" --set postgresql.enabled=false --set keycloak.enabled=false
 expect_failure "external Keycloak database without a password" "keycloak.database.password" \
-  -f "$defaults" --set postgresql.enabled=false --set externalDatabase.host=db --set keycloak.database.host=db
-expect_failure "HTTPRoute without parentRefs" "httpRoute.parentRefs is required" -f "$defaults" --set httpRoute.enabled=true
-expect_failure "unknown top-level value (schema)" "gatewway" -f "$defaults" --set gatewway.replicaCount=2
-expect_failure "unknown value in a strict section (schema)" "allowGenerate" -f "$defaults" --set secrets.allowGenerate=true
-expect_failure "lower-case role group (schema)" "DEVELOPER" -f "$defaults" --set roleGroups.admin=/admins
+  -f "$real" --set postgresql.enabled=false --set externalDatabase.host=db --set keycloak.database.host=db
+expect_failure "HTTPRoute without parentRefs" "httpRoute.parentRefs is required" -f "$real" --set httpRoute.enabled=true
+expect_failure "unknown top-level value (schema)" "gatewway" -f "$real" --set gatewway.replicaCount=2
+expect_failure "unknown value in a strict section (schema)" "allowGenerate" -f "$real" --set secrets.allowGenerate=true
+expect_failure "lower-case role group (schema)" "DEVELOPER" -f "$real" --set roleGroups.admin=/admins
 
-# Guards that fail early. defaults-values.yaml sets a real host, keycloak.host and a pull secret,
+# Guards that fail early. real-host-values.yaml sets a real host, keycloak.host and a pull secret,
 # so each case below isolates one guard.
 # A real host is https and production: http and a development ENVIRONMENT are local-mode only.
 expect_failure "http publicUrl on a real host" "uses http on a host that is not localhost" \
-  -f "$defaults" --set publicUrl=http://cenodia.test
+  -f "$real" --set publicUrl=http://cenodia.test
 expect_failure "http keycloak.publicUrl on a real host" "uses http on a host that is not localhost" \
-  -f "$defaults" --set keycloak.publicUrl=http://auth.cenodia.test
-expect_failure "dev on a real host" "is a development environment" -f "$defaults" --set gateway.environment=dev
+  -f "$real" --set keycloak.publicUrl=http://auth.cenodia.test
+expect_failure "dev on a real host" "is a development environment" -f "$real" --set gateway.environment=dev
 expect_failure "Development (any spelling) on a real host" "is a development environment" \
-  -f "$defaults" --set gateway.environment=Development
+  -f "$real" --set gateway.environment=Development
 expect_failure "a real host without keycloak.host" "keycloak.host is required for a real host" \
-  -f "$defaults" --set keycloak.host=
-expect_success "http and dev on a localhost name" -f "$defaults" --set publicUrl=http://cenodia.localhost:8080 \
+  -f "$real" --set keycloak.host=
+expect_success "http and dev on a localhost name" -f "$real" --set publicUrl=http://cenodia.localhost:8080 \
   --set keycloak.publicUrl=http://auth.localhost:8080 --set gateway.environment=dev
 # The images are private: a pull secret must be named, or the chart creates one from the credential file.
-expect_failure "no pull secret" "No image pull secret is configured" -f "$defaults" --set 'imagePullSecrets=null'
-expect_success "pull secret from imageCredentials.dockerconfigjson (--set-file)" -f "$defaults" \
+expect_failure "no pull secret" "No image pull secret is configured" -f "$real" --set 'imagePullSecrets=null'
+expect_success "pull secret from imageCredentials.dockerconfigjson (--set-file)" -f "$real" \
   --set 'imagePullSecrets=null' --set-file imageCredentials.dockerconfigjson=hack/testdata/cenodia-pull.json
 expect_success "mirror registry without pull secret" \
-  -f "$defaults" --set 'imagePullSecrets=null' --set image.registry=mirror.test/cenodia
+  -f "$real" --set 'imagePullSecrets=null' --set image.registry=mirror.test/cenodia
+
+# Local mode: a localhost or *.localhost host (the default cenodia.localhost) runs on one http
+# origin behind the bundled edge proxy, with ENVIRONMENT=dev and Keycloak on the same origin.
+origin=http://cenodia.localhost:8080
+caddy=docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+expect_render "local mode defaults (the one command)" "env:gateway:ENVIRONMENT=dev env:gateway:CORS_ORIGIN=$origin \
+  env:gateway:GATEWAY_BASE_URL=$origin/v1 env:gateway:OIDC_ISSUER=$origin/realms/cenodia \
+  env:dashboard:NEXT_PUBLIC_API_URL=$origin env:dashboard:NEXT_PUBLIC_OIDC_ISSUER=$origin/realms/cenodia \
+  env:keycloak:KC_HOSTNAME=$origin env:keycloak:KC_CACHE=local image:edge=$caddy has:Service:edge \
+  has:ConfigMap:edge npfrom:gateway=edge npfrom:dashboard=edge npfrom:keycloak=edge,gateway npfrom:edge=* \
+  requests<=1024" -f "$local"
+expect_render "local mode on port 80" "env:gateway:CORS_ORIGIN=http://cenodia.localhost" -f "$local" --set local.port=80
+expect_render "explicit resources win over the preset" "mem:gateway=300Mi mem:dashboard=96Mi" \
+  -f "$local" --set gateway.resources.requests.memory=300Mi
+expect_render "local mode with the edge off" "no:Deployment:edge env:gateway:ENVIRONMENT=dev npfrom:gateway=*" \
+  -f "$local" --set local.edge.enabled=false
+expect_render "a real host: production, no edge, today's resources" "env:gateway:ENVIRONMENT=prod \
+  env:gateway:CORS_ORIGIN=https://cenodia.test env:keycloak:KC_HOSTNAME=https://auth.cenodia.test \
+  env:keycloak:KC_CACHE=local no:Deployment:edge mem:gateway=1Gi mem:keycloak=1536Mi npfrom:gateway=*" -f "$real"
+expect_failure "production on an http local origin" "is a production environment" \
+  -f "$local" --set gateway.environment=prod
+expect_failure "Keycloak on the dashboard's origin on a real host" "must not share the dashboard's origin" \
+  -f "$real" --set keycloak.publicUrl=https://cenodia.test
+expect_failure "the admin console on the shared local origin" "keycloak.exposeAdminConsole" \
+  -f "$local" --set keycloak.exposeAdminConsole=true
 
 exit "$failed"
