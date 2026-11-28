@@ -102,6 +102,21 @@ expect_render() {
   # shellcheck disable=SC2086 # one word per assertion
   python3 hack/check-render.py $assertions <<<"$out" || failed=1
 }
+# render_notes ARGS...: the install notes, rendered offline. helm template leaves NOTES.txt out and
+# helm 3 needs a cluster for any install dry run, so a scratch copy of the chart renders NOTES.txt
+# into a ConfigMap. It never reads a kubeconfig.
+render_notes() {
+  local tmp
+  tmp="$(mktemp -d)"
+  cp -R "$chart" "$tmp/cenodia"
+  { echo '{{- define "cenodia.notesForTest" -}}'; cat "$chart/templates/NOTES.txt"; echo '{{- end -}}'; } \
+    > "$tmp/cenodia/templates/_notes_for_test.tpl"
+  rm "$tmp/cenodia/templates/NOTES.txt"
+  printf '%s\n' 'apiVersion: v1' 'kind: ConfigMap' 'metadata: {name: notes-for-test}' 'data:' '  notes: |' \
+    '    {{- include "cenodia.notesForTest" . | nindent 4 }}' > "$tmp/cenodia/templates/notes-for-test.yaml"
+  helm template "$release" "$tmp/cenodia" --namespace cenodia "$@" --show-only templates/notes-for-test.yaml
+  rm -rf "$tmp"
+}
 expect_success() {
   local description="$1"
   shift
@@ -161,6 +176,15 @@ expect_render "local mode defaults (the one command)" "env:gateway:ENVIRONMENT=d
   has:ConfigMap:edge npfrom:gateway=edge npfrom:dashboard=edge npfrom:keycloak=edge,gateway npfrom:edge=* \
   requests<=1024" -f "$local"
 expect_render "local mode on port 80" "env:gateway:CORS_ORIGIN=http://cenodia.localhost" -f "$local" --set local.port=80
+expect_render "a separate local Keycloak host exposes only /realms and /resources" \
+  "config:edge~@keycloak_public%20path%20/realms%20/realms/*%20/resources%20/resources/* config:edge~respond%20404" \
+  -f "$local" --set keycloak.host=auth.localhost
+echo "== the notes print the port of publicUrl"
+if ! render_notes -f "$local" --set publicUrl=http://cenodia.localhost:9090 \
+    | grep -qF "port-forward svc/release-cenodia-edge 9090:8080"; then
+  echo "   NOTES do not print the port-forward for port 9090" >&2
+  failed=1
+fi
 expect_render "explicit resources win over the preset" "mem:gateway=300Mi mem:dashboard=96Mi" \
   -f "$local" --set gateway.resources.requests.memory=300Mi
 # Local mode stays on the workstation: no other Service type, no Ingress, no HTTPRoute.

@@ -128,10 +128,14 @@ https://host, https://host:443 and https://HOST compare equal. Usage: include "c
 */}}
 {{- define "cenodia.origin" -}}
 {{- $u := urlParse . -}}
-{{- $scheme := lower $u.scheme -}}
-{{- $port := ternary "443" "80" (eq $scheme "https") -}}
-{{- if contains ":" (trimPrefix $u.hostname $u.host) -}}{{- $port = trimPrefix ":" (trimPrefix $u.hostname $u.host) -}}{{- end -}}
-{{- printf "%s://%s:%s" $scheme (lower $u.hostname) $port -}}
+{{- printf "%s://%s:%s" (lower $u.scheme) (lower $u.hostname) (include "cenodia.urlPort" .) -}}
+{{- end -}}
+
+{{/* The port of a URL, the scheme's default when it names none. Usage: include "cenodia.urlPort" "http://x:9090" */}}
+{{- define "cenodia.urlPort" -}}
+{{- $u := urlParse . -}}
+{{- $explicit := trimPrefix ":" (trimPrefix $u.hostname $u.host) -}}
+{{- if $explicit -}}{{- $explicit -}}{{- else -}}{{- ternary "443" "80" (eq (lower $u.scheme) "https") -}}{{- end -}}
 {{- end -}}
 
 {{/* Keycloak serves /realms and /resources on the dashboard's origin (local mode only, see cenodia.validate). */}}
@@ -221,7 +225,7 @@ and never resolve them off the machine. Usage: include "cenodia.isLocalHost" "ce
 
 {{/*
 The edge proxy's Caddyfile, indented with tabs (Caddy's own format). Handle blocks with named matchers keep their order and the bare handle
-comes last, so: Keycloak on its own local host, the gateway paths (prefix match like the Ingress,
+comes last, so: Keycloak on its own local host (only /realms and /resources unless exposeAdminConsole), the gateway paths (prefix match like the Ingress,
 streamed without buffering), Keycloak's /realms and /resources on the shared origin, the dashboard.
 */}}
 {{- define "cenodia.edgeCaddyfile" -}}
@@ -238,7 +242,17 @@ streamed without buffering), Keycloak's /realms and /resources on the shared ori
 {{- if .kcOwnHost }}
 	@keycloak_host host {{ .kcOwnHost }}
 	handle @keycloak_host {
+{{- if .kcAdmin }}
 		reverse_proxy {{ .kc }}
+{{- else }}
+		@keycloak_public path /realms /realms/* /resources /resources/*
+		handle @keycloak_public {
+			reverse_proxy {{ .kc }}
+		}
+		handle {
+			respond 404
+		}
+{{- end }}
 	}
 {{- end }}
 	@gateway path {{ join " " .gwPaths }}

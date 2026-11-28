@@ -10,6 +10,7 @@ usage: check-render.py ASSERTION... < rendered.yaml
   containers:<component>=<a,b>    the workload's containers, by name and in order
   initcontainers:<component>=<a,b>  ... its init containers
   sa:<component>=<name>           the workload runs as that ServiceAccount
+  config:<component>~<text>       a ConfigMap of the component holds text (spaces as %20)
   has:<Kind>:<component>          a resource of that kind and component is rendered
   no:<Kind>:<component>           ... is not rendered
   mem:<component>=<quantity>      the main container requests that much memory
@@ -82,6 +83,13 @@ def main(argv):
             mounts = [m for m in main_container(comp).get("volumeMounts") or [] if m.get("mountPath") == path]
             if not mounts or not mounts[0].get("readOnly"):
                 errors.append(f"{comp} has no read-only mount at {path!r}")
+        elif kind == "config":
+            comp, _, want = rest.partition("~")
+            want = want.replace("%20", " ")
+            data = [v for d in docs if d.get("kind") == "ConfigMap" and component(d) == comp
+                    for v in (d.get("data") or {}).values()]
+            if not any(want in v for v in data):
+                errors.append(f"no ConfigMap of {comp!r} holds {want!r}")
         elif kind in ("containers", "initcontainers", "sa"):
             comp, _, want = rest.partition("=")
             if comp not in workloads:

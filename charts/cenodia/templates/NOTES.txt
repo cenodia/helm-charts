@@ -1,5 +1,6 @@
 {{- $ns := .Release.Namespace -}}
 {{- $url := include "cenodia.publicUrl" . -}}
+{{- $port := include "cenodia.urlPort" $url -}}
 cenodia {{ .Chart.AppVersion }} is deployed as release "{{ .Release.Name }}" in namespace "{{ $ns }}".
 {{- if include "cenodia.isLocal" . }}
 
@@ -7,9 +8,9 @@ LOCAL MODE ({{ include "cenodia.publicHost" . }}: plain http, ENVIRONMENT={{ inc
   Local mode is for this workstation. For anything others reach, set host to your licensed
   domain (https, production settings), see the README, "Production install".
   1. Forward the port and keep the command running:
-       kubectl -n {{ $ns }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "edge") }} {{ .Values.local.port }}:8080
+       kubectl -n {{ $ns }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "edge") }} {{ $port }}:8080
   2. Open {{ $url }} in Chrome, Firefox or Edge.
-     Keep the local port {{ .Values.local.port }}: the sign-in addresses carry it.
+     Keep the local port {{ $port }}: the sign-in addresses carry it.
 {{- if and .Values.keycloak.enabled .Values.keycloak.initialUser.enabled }}
   3. Sign in as "{{ .Values.keycloak.initialUser.username }}" (role Owner). The temporary password, which you change at the first sign-in:
        kubectl -n {{ $ns }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
