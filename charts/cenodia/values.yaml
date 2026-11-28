@@ -565,13 +565,10 @@ ingress:
   enabled: false
   # -- Host names always come from `host` / `publicUrl` and `keycloak.host` / `keycloak.publicUrl`.
   className: ""
-  # -- For long streaming answers and large uploads, raise the timeouts and body limit
-  # of your controller. Example for ingress-nginx:
-  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-  #   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-  #   nginx.ingress.kubernetes.io/proxy-body-size: "128m"
-  #   nginx.ingress.kubernetes.io/proxy-buffering: "off"
-  #   nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"   # Keycloak sends large headers
+  # -- Controller annotations. For long streaming answers and large uploads raise your
+  # controller's read or idle timeout (an hour) and body limit (128 MiB), and turn response
+  # buffering off. examples/ shows them for the AWS Load Balancer Controller and Traefik with
+  # cert-manager; ingress-nginx is retired upstream, so pick a maintained controller.
   annotations: {}
   tls:
     enabled: true

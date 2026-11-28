@@ -20,26 +20,30 @@ schemas=(
   -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/${catalog}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
 )
 
-# name:values-file ("-" renders the defaults)
+# name:values-file, relative to the repository root. The ci/ files are also linted by ct; the
+# examples/ files are the per-cloud production examples the README links to.
 combos=(
-  "defaults:ci/defaults-values.yaml"
-  "real-host:ci/real-host-values.yaml"
-  "local-ingress:ci/local-ingress-values.yaml"
-  "external-db:ci/external-db-values.yaml"
-  "external-db-url:ci/external-db-url-values.yaml"
-  "external-db-password:ci/external-db-password-values.yaml"
-  "external-db-tls:ci/external-db-tls-values.yaml"
-  "external-oidc:ci/external-oidc-values.yaml"
-  "entra:ci/entra-values.yaml"
-  "no-idp:ci/no-idp-values.yaml"
-  "mongodb:ci/mongodb-values.yaml"
-  "no-initial-user:ci/no-initial-user-values.yaml"
-  "existing-secrets:ci/existing-secrets-values.yaml"
-  "redis-hpa-pdb-networkpolicy:ci/redis-values.yaml"
-  "ingress:ci/ingress-values.yaml"
-  "httproute:ci/httproute-values.yaml"
-  "quickstart:ci/quickstart-values.yaml"
+  "defaults:$chart/ci/defaults-values.yaml"
+  "real-host:$chart/ci/real-host-values.yaml"
+  "local-ingress:$chart/ci/local-ingress-values.yaml"
+  "external-db:$chart/ci/external-db-values.yaml"
+  "external-db-url:$chart/ci/external-db-url-values.yaml"
+  "external-db-password:$chart/ci/external-db-password-values.yaml"
+  "external-db-tls:$chart/ci/external-db-tls-values.yaml"
+  "external-oidc:$chart/ci/external-oidc-values.yaml"
+  "entra:$chart/ci/entra-values.yaml"
+  "no-idp:$chart/ci/no-idp-values.yaml"
+  "mongodb:$chart/ci/mongodb-values.yaml"
+  "no-initial-user:$chart/ci/no-initial-user-values.yaml"
+  "existing-secrets:$chart/ci/existing-secrets-values.yaml"
+  "redis-hpa-pdb-networkpolicy:$chart/ci/redis-values.yaml"
+  "ingress:$chart/ci/ingress-values.yaml"
+  "httproute:$chart/ci/httproute-values.yaml"
+  "quickstart:$chart/ci/quickstart-values.yaml"
 )
+for example in examples/*-values.yaml; do
+  combos+=("example-$(basename "$example" -values.yaml):$example")
+done
 
 helm lint "$chart" -f "$chart/ci/real-host-values.yaml"
 
@@ -47,13 +51,9 @@ failed=0
 for combo in "${combos[@]}"; do
   name="${combo%%:*}"
   file="${combo#*:}"
-  args=()
-  refs=("$chart/values.yaml")
+  args=(-f "$file")
+  refs=("$chart/values.yaml" "$file")
   expect=()
-  if [[ "$file" != "-" ]]; then
-    args=(-f "$chart/$file")
-    refs+=("$chart/$file")
-  fi
   # The gateway Secret is generated unless the combination supplies its own.
   [[ "$name" == existing-secrets ]] || expect=(--expect-secret "${release}-cenodia-gateway")
 

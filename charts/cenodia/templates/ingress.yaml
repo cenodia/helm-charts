@@ -7,7 +7,8 @@
 {{- $host := include "cenodia.publicHost" . }}
 {{- $sameOrigin := include "cenodia.keycloakSameOrigin" . }}
 {{- $ownKcHost := and .Values.keycloak.enabled (not $sameOrigin) }}
-{{- $kcHost := ternary (include "cenodia.keycloakHost" .) "" $ownKcHost }}
+{{- $kcHost := "" }}
+{{- if $ownKcHost }}{{ $kcHost = include "cenodia.keycloakHost" . }}{{ end }}
 {{- $kc := include "cenodia.componentName" (dict "root" . "component" "keycloak") }}
 {{- $kcPaths := ternary (list "/") (list "/realms" "/resources") .Values.keycloak.exposeAdminConsole }}
 apiVersion: networking.k8s.io/v1

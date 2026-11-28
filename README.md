@@ -11,6 +11,7 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - [Getting the registry pull secret](#getting-the-registry-pull-secret)
 - [License and host](#license-and-host)
 - [How the pieces fit together](#how-the-pieces-fit-together)
+- [Swap a component](#swap-a-component)
 - [Values reference](#values-reference)
 - [Database](#database)
 - [Sign-in: bundled Keycloak, your own OIDC, Microsoft Entra](#sign-in)
@@ -176,6 +177,37 @@ Check the host in effect with `helm get notes cenodia -n cenodia` (the line "Das
 - **Dashboard runtime configuration.** The dashboard image is generic. Its entrypoint writes `public/env.js` from the pod environment when the container starts, so the API address and the sign-in settings are runtime values, not build-time values. The chart sets `NEXT_PUBLIC_API_URL` to the public origin and the `NEXT_PUBLIC_OIDC_*` (or `NEXT_PUBLIC_ENTRA_*`) variables from your values. Because the entrypoint writes into `public/`, the chart copies that directory into an `emptyDir` with an init container, which keeps the root filesystem read-only.
 - **One host.** The browser calls the API on the same origin as the dashboard, so no CORS is involved in normal use. `CORS_ORIGIN`, `GATEWAY_BASE_URL` and `GATEWAY_DASHBOARD_URL` come from `publicUrl` (default `https://<host>`).
 - **Keycloak** has its own host because a Keycloak client puts its public URL into every token and redirect, and path-based hosting needs extra Keycloak configuration. The gateway reads Keycloak's signing keys over the in-cluster service (`OIDC_JWKS_URL`), so it never needs to resolve the public name.
+
+## Swap a component
+
+Every bundled piece can be replaced through values. Start by setting a real `host`, the domain of your license: that switches local mode off, so the install runs with https, `ENVIRONMENT=prod`, Keycloak on its own host and today's production resources. Four complete examples, each rendered and validated in CI:
+
+| Example | Exposure | Database | Redis | Sign-in |
+|---|---|---|---|---|
+| [GKE](examples/gke-values.yaml) | Gateway API (global external Application Load Balancer) | Cloud SQL through the Cloud SQL Auth Proxy sidecar | Memorystore | bundled Keycloak |
+| [EKS](examples/eks-values.yaml) | AWS Load Balancer Controller (ALB, ACM) | RDS for PostgreSQL, verified TLS | ElastiCache, `rediss://` | Amazon Cognito |
+| [AKS](examples/aks-values.yaml) | Application Gateway for Containers (Gateway API) | Azure Database for PostgreSQL flexible server, verified TLS | bundled Valkey | Microsoft Entra ID |
+| [STACKIT](examples/stackit-values.yaml) | Traefik and cert-manager | PostgreSQL Flex | bundled Valkey | bundled Keycloak |
+
+Each file lists, in its header, what you create outside the chart (Secrets, the load balancer, cloud identities). Install with `-f <file>`; database and Redis TLS need cenodia 1.18 or later.
+
+| Component | Bundled | Replace with | You provide |
+|---|---|---|---|
+| Host and exposure | `cenodia.localhost` over http through the edge proxy | `host`, plus `ingress.*` or `httpRoute.*` | DNS, an ingress controller or Gateway API implementation, a certificate |
+| Database | PostgreSQL StatefulSet | `postgresql.enabled=false`, `externalDatabase.*`, `keycloak.database.*` | the databases `cenodia` and `keycloak` with their users |
+| Redis | none (limits per pod); `redis.enabled` adds a small Valkey | `REDIS_URL` from a Secret in `gateway.extraEnv` | a Redis endpoint |
+| Sign-in | Keycloak with the `cenodia` realm | `keycloak.enabled=false` plus `oidc.*` or `entra.*`, and `roleGroups.OWNER` | an OIDC client or Entra app registrations |
+| License | entered on the lock screen | `license.existingSecret` | the `lk_...` key for your host |
+| Images | the private registry with your pull credential | `imagePullSecrets` (an existing Secret), or `image.registry` for a mirror | the credential, or a mirror |
+| Generated secrets | created once and kept | `existingSecret` of each component | your own Secrets (GitOps, see [Without `lookup`](#without-lookup-argo-cd-flux-helm-template)) |
+
+**Exposure.** ingress-nginx is retired upstream; use a maintained controller (Traefik, your cloud's load balancer controller) or a Gateway API implementation. Answers stream for minutes and request bodies reach 128 MiB, so give the load balancer an idle or read timeout of about an hour, a body limit of at least 128 MiB, and no response buffering. Health checks that a cloud load balancer sends to the pods: the gateway `/readyz` (or `/healthz`), the dashboard `/`, Keycloak `/realms/cenodia`. A load balancer that is not a pod (ALB in IP mode, Application Gateway for Containers, the GKE load balancer) reaches the pods from its own address range: list it as an `ipBlock` in `networkPolicy.allowFrom`, as the examples do.
+
+**Database.** `externalDatabase.sslMode` (`require`, `verify-ca`, `verify-full`) is appended to `DATABASE_URL`; all three mean verified TLS in the gateway (chain and host name), against `externalDatabase.sslRootCert` (a Secret with your CA bundle, mounted read-only) or else the system roots. `verify-ca` and `verify-full` require `sslRootCert`. Keycloak's database has its own `keycloak.database.sslMode` and `sslRootCert`; for Keycloak `require` encrypts without verifying, so use `verify-full`. With a database proxy such as the Cloud SQL Auth Proxy, run it as a native sidecar in `gateway.extraInitContainers` and `keycloak.extraInitContainers` (`restartPolicy: Always`, Kubernetes 1.29+), give the pods a ServiceAccount bound to the cloud identity (`serviceAccountName`), and point the hosts at `127.0.0.1` without `sslMode`.
+
+**Redis.** Set `REDIS_URL` from a Secret (`redis://` or, from cenodia 1.18, `rediss://` for TLS). A gateway that cannot use the configured Redis only logs a warning and falls back to limits per pod, so check the gateway log after a change.
+
+**Sign-in.** With your own provider, map a group to `OWNER` before the first sign-in, see [The first administrator](#the-first-administrator).
 
 ## Values reference
 
@@ -369,7 +401,7 @@ Enable one of two:
 ```yaml
 ingress:
   enabled: true
-  className: nginx
+  className: traefik
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
   tls:
@@ -391,17 +423,7 @@ httpRoute:
 
 `/healthz`, `/readyz`, `/startupz` and `/metrics` are not exposed; add them with `exposure.extraGatewayPaths` if you need them (`/metrics` should then have `METRICS_API_KEY` set). Both the Ingress and the HTTPRoute send `keycloak.host` to Keycloak, but only its `/realms` and `/resources` paths unless `keycloak.exposeAdminConsole` is set. Their host names are always derived from `publicUrl` / `keycloak.publicUrl` (default `https://<host>`), the same values the gateway, the dashboard and the realm use.
 
-**Timeouts and size.** LLM answers can stream for minutes and request bodies can be large (the gateway accepts up to 128 MiB by default). Raise your controller's read timeout and body limit and turn buffering off; for ingress-nginx:
-
-```yaml
-ingress:
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-body-size: "128m"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"   # Keycloak sends large headers
-```
+**Timeouts and size.** LLM answers can stream for minutes and request bodies can be large (the gateway accepts up to 128 MiB by default): raise your controller's read or idle timeout and body limit and turn buffering off, see [Swap a component](#swap-a-component).
 
 For the MCP login the gateway must be reachable over public IPv4 and https, and `/mcp` and `/.well-known/oauth-authorization-server` must stay out of any WAF block.
 
@@ -491,7 +513,7 @@ helm upgrade cenodia charts/cenodia -n cenodia -f my-values.yaml
     allowFrom:
       - namespaceSelector:
           matchLabels:
-            kubernetes.io/metadata.name: ingress-nginx
+            kubernetes.io/metadata.name: traefik
       - ipBlock:
           cidr: 10.0.0.0/16   # your load balancer or node range
   ```

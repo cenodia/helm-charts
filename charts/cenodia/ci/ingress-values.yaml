@@ -4,10 +4,9 @@ keycloak:
   host: auth.example.test
 ingress:
   enabled: true
-  className: nginx
+  className: traefik
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
 license:
   key: lk_example
 imageCredentials:
