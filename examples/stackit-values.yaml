@@ -3,9 +3,10 @@
 #   Exposure   Traefik as the ingress controller and cert-manager for Let's Encrypt certificates.
 #              SKE installs neither; both are yours to install. (SKE also integrates the STACKIT
 #              Application Load Balancer; check its ingress features for your project.)
-#   Database   STACKIT PostgreSQL Flex. Check whether your instance enforces TLS and which CA
-#              signs its certificate; with TLS set sslMode verify-full and sslRootCert
-#              (cenodia 1.18 and later), for the gateway and for Keycloak.
+#   Database   STACKIT PostgreSQL Flex over TLS (cenodia 1.18 and later). sslMode require fails
+#              closed: the gateway verifies the chain and host name against the system roots, and
+#              Keycloak encrypts without verifying. If your instance's certificate comes from its
+#              own CA, put that CA into a Secret and use verify-full with sslRootCert for both.
 #   Redis      the bundled Valkey for shared limits (or a STACKIT Redis / Key Value Store
 #              instance through REDIS_URL in gateway.extraEnv).
 #   Sign-in    the bundled Keycloak on its own host, with its own database on the same instance.
@@ -32,7 +33,8 @@ postgresql:
 externalDatabase:
   host: cenodia-db.example.internal     # the PostgreSQL Flex instance's host
   existingSecret: cenodia-db
-  # sslMode: verify-full
+  sslMode: require
+  # sslMode: verify-full            # with your instance's CA
   # sslRootCert:
   #   existingSecret: cenodia-db-ca
 
@@ -54,7 +56,8 @@ keycloak:
   database:
     host: cenodia-db.example.internal
     existingSecret: cenodia-keycloak-db
-    # sslMode: verify-full
+    sslMode: require
+    # sslMode: verify-full          # verifies the server; needs the CA below
     # sslRootCert:
     #   existingSecret: cenodia-db-ca
 

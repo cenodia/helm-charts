@@ -199,6 +199,11 @@ expect_render "extra (init) containers and a ServiceAccount for a database proxy
   --set-json "gateway.extraInitContainers=$sidecar" --set-json 'gateway.extraContainers=[{"name":"metrics","image":"m.test/m:1"}]' \
   --set-json "keycloak.extraInitContainers=$sidecar" --set-json 'keycloak.extraContainers=[{"name":"kc-sidecar","image":"k.test/k:1"}]' \
   --set gateway.serviceAccountName=cenodia-gateway --set keycloak.serviceAccountName=cenodia-keycloak
+# Production examples connect to managed databases over TLS by default (fail closed).
+expect_render "the STACKIT example uses TLS for both databases" \
+  "env:gateway:DATABASE_URL=postgres://cenodia:${pw}@cenodia-db.example.internal:5432/cenodia?sslmode=require \
+  env:keycloak:KC_DB_URL=jdbc:postgresql://cenodia-db.example.internal:5432/keycloak?sslmode=require" \
+  -f examples/stackit-values.yaml
 expect_failure "verify-full without a CA reference" "externalDatabase.sslRootCert.existingSecret is required" \
   -f "$tls" --set externalDatabase.sslRootCert.existingSecret=
 expect_failure "Keycloak verify-ca without a CA reference" "keycloak.database.sslRootCert.existingSecret is required" \

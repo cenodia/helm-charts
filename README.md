@@ -173,7 +173,7 @@ Every bundled piece can be replaced through values. Start by setting a real `hos
 | [GKE](examples/gke-values.yaml) | Gateway API (global external Application Load Balancer) | Cloud SQL through the Cloud SQL Auth Proxy sidecar | Memorystore | bundled Keycloak |
 | [EKS](examples/eks-values.yaml) | AWS Load Balancer Controller (ALB, ACM) | RDS for PostgreSQL, verified TLS | ElastiCache, `rediss://` | Amazon Cognito |
 | [AKS](examples/aks-values.yaml) | Application Gateway for Containers (Gateway API) | Azure Database for PostgreSQL flexible server, verified TLS | bundled Valkey | Microsoft Entra ID |
-| [STACKIT](examples/stackit-values.yaml) | Traefik and cert-manager | PostgreSQL Flex | bundled Valkey | bundled Keycloak |
+| [STACKIT](examples/stackit-values.yaml) | Traefik and cert-manager | PostgreSQL Flex over TLS | bundled Valkey | bundled Keycloak |
 
 Each file lists, in its header, what you create outside the chart (Secrets, the load balancer, cloud identities). Install with `-f <file>`; database and Redis TLS need cenodia 1.18 or later.
 
