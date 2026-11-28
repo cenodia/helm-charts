@@ -231,4 +231,18 @@ if [[ -z "$block" || "$block" != "$(grep -v '^#' "$chart/ci/production-values.ya
   failed=1
 fi
 
+# The Claude skill: a real Agent Skill (frontmatter name and description), reachable for Claude Code
+# through .claude/skills, and every README section or file it (or a README) links to exists.
+echo "== the Claude skill and the Markdown links"
+skill=skills/cenodia-helm/SKILL.md
+if [[ "$(readlink .claude/skills/cenodia-helm)" != ../../skills/cenodia-helm ]] || [[ ! -f .claude/skills/cenodia-helm/SKILL.md ]]; then
+  echo "   .claude/skills/cenodia-helm must be a symlink to ../../skills/cenodia-helm" >&2
+  failed=1
+fi
+if [[ "$(sed -n 1p "$skill")" != "---" ]] || ! grep -q '^name: cenodia-helm$' "$skill" || ! grep -q '^description: .*Use when' "$skill"; then
+  echo "   $skill needs frontmatter with name: cenodia-helm and a description that says when to use it" >&2
+  failed=1
+fi
+python3 hack/check-links.py README.md charts/cenodia/README.md "$skill" || failed=1
+
 exit "$failed"

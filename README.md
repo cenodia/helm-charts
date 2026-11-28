@@ -23,6 +23,7 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - [Upgrades](#upgrades)
 - [Security defaults](#security-defaults)
 - [Troubleshooting](#troubleshooting)
+- [Claude skill](#claude-skill)
 - [Development and CI](#development-and-ci)
 
 ## Quick start on your machine
@@ -517,6 +518,10 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 | Keycloak shows "Invalid parameter: redirect_uri" | The browser uses another host or port than at install time. Locally, forward exactly `local.port`; after a host change, update the realm's client (see [Bundled Keycloak](#bundled-keycloak-default)). |
 | Signed in, but the dashboard answers 401 | The token's issuer does not equal the gateway's `OIDC_ISSUER`. With your own provider, `oidc.issuer` must match the token's `iss` exactly (also a trailing slash); with Keycloak, `keycloak.host` / `keycloak.publicUrl` must not change after the install. |
 | <http://cenodia.localhost:8080> stopped answering | The port-forward ended (for example after an upgrade replaced the edge proxy). Start it again. |
+
+## Claude skill
+
+[`skills/cenodia-helm/SKILL.md`](skills/cenodia-helm/SKILL.md) is an Agent Skill for Claude. It walks through the local start, entering the license, moving each component to production on GKE, EKS, AKS or STACKIT, and the troubleshooting above, reading the chart and this README as it goes. Claude Code picks it up when you open a checkout of this repository (`.claude/skills/cenodia-helm` links to it).
 
 ## Development and CI
 
