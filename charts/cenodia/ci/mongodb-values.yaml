@@ -15,3 +15,5 @@ gateway:
           key: uri
     - name: MONGO_DATABASE
       value: cenodia
+imagePullSecrets:
+  - name: cenodia-pull

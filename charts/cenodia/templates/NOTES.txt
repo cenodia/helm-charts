@@ -44,11 +44,10 @@ License
   screen. AI traffic is never refused.
 {{- end }}
 
-Registry pull secret
-  The images are private ({{ include "cenodia.image" (dict "root" . "image" .Values.gateway.image) }}). The pods pull with the Secret(s):{{ range $i, $s := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets }} {{ $s.name }}{{ end }}
-  If they are stuck in ImagePullBackOff, create it in this namespace first, see the README
-  section "Getting the registry pull secret":
-    kubectl apply -n {{ .Release.Namespace }} -f cenodia-pull-secret.yaml
+Registry
+  The pods pull {{ include "cenodia.image" (dict "root" . "image" .Values.gateway.image) }} with the Secret(s):{{ range (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets }} {{ .name }}{{ else }} (none: image.registry is a mirror){{ end }}
+  Pods in ImagePullBackOff: check that this Secret holds a current credential from the AI Hub.
+  It is disabled while the license is suspended or expired.
 
 BACK UP THE ENCRYPTION KEY
   CREDENTIAL_ENCRYPTION_KEY encrypts every provider credential stored in the database.

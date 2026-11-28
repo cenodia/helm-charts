@@ -10,7 +10,6 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - [Quick start](#quick-start)
 - [Getting the registry pull secret](#getting-the-registry-pull-secret)
 - [License and host](#license-and-host)
-- [Evaluate on your machine](#evaluate-on-your-machine)
 - [How the pieces fit together](#how-the-pieces-fit-together)
 - [Values reference](#values-reference)
 - [Database](#database)
@@ -28,7 +27,7 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - Kubernetes 1.27 or newer, and Helm 3 (tested with 3.18) or Helm 4. Both support installing a chart from an OCI registry.
 - A cenodia **license** (the `lk_...` key) and the **registry pull credential** for the private images and the chart. A free license (up to 3 users) gets both. They come from the AI Hub, see [Getting the registry pull secret](#getting-the-registry-pull-secret).
 - The **domain your license is bound to**. `host` (or `publicUrl`) must equal it, see [License and host](#license-and-host).
-- An ingress controller or a Gateway API implementation, and two DNS names pointing at it: one for cenodia (`host`) and one for Keycloak (`keycloak.host`). cert-manager is optional but recommended for TLS. For an evaluation on your machine without DNS, see [Evaluate on your machine](#evaluate-on-your-machine).
+- An ingress controller or a Gateway API implementation, and two DNS names pointing at it: one for cenodia (`host`) and one for Keycloak (`keycloak.host`). cert-manager is optional but recommended for TLS.
 - A default StorageClass, or `postgresql.persistence.storageClass`, when you use the bundled PostgreSQL.
 - Outbound access from the cluster to the LLM providers you want to use.
 
@@ -88,7 +87,7 @@ Resource names are `<release>-cenodia-<component>`; when the release name alread
 
 Without a valid license the dashboard and the admin API answer `403 license_locked`; AI traffic is never refused. Set `license.key` (or `license.existingSecret`), or enter the key on the lock screen after signing in.
 
-The dashboard is also locked when the license is bound to another domain, see [License and host](#license-and-host). For an evaluation without TLS or public DNS, see [Evaluate on your machine](#evaluate-on-your-machine).
+The dashboard is also locked when the license is bound to another domain, see [License and host](#license-and-host).
 
 ## Getting the registry pull secret
 
@@ -115,7 +114,7 @@ The images (`gateway` and `dashboard` in `europe-west3-docker.pkg.dev/cenodia/ce
        -n <ns>
      ```
 
-The chart's default `imagePullSecrets` is `[{name: cenodia-pull}]`, so no further configuration is needed.
+Then name it in the values: `imagePullSecrets: [{name: cenodia-pull}]`.
 
 **Through the API**
 
@@ -147,9 +146,8 @@ The response is shown **exactly once**:
 
 | Values | Effect |
 |---|---|
-| (default) | Uses the Secret `cenodia-pull` that you applied. |
-| `imagePullSecrets=[{name: my-secret}]` | Uses a Secret with another name. Every pod of the release (also PostgreSQL, Redis and Keycloak, in case you mirror them behind the same registry) uses the list. |
-| `registry.pullSecret.dockerconfigjson=<json or base64>` | The chart creates a Secret from the value and adds it to the list. Its name is `registry.pullSecret.name`, `cenodia-pull` by default so that it matches the file the portal downloads. Off by default; prefer applying the portal's file so the credential stays out of your Helm values and release history. |
+| `imagePullSecrets=[{name: cenodia-pull}]` | Uses a Secret you applied. Every pod of the release (also PostgreSQL, Redis and Keycloak, in case you mirror them behind the same registry) uses the list. |
+| `--set-file imageCredentials.dockerconfigjson=cenodia-pull.json` | The chart creates the Secret `imageCredentials.name` (`cenodia-pull`) from the file and adds it to the list. The value lands in the Helm release history. |
 
 **Air-gapped installs** mirror the images into their own registry and point the chart at it with `image.registry=registry.internal.example/cenodia` (the chart then pulls `<registry>/gateway:<tag>` and `<registry>/dashboard:<tag>`), plus the matching `imagePullSecrets` if that registry needs them. Air-gapped licenses can use `LICENSE_FILE` (mount the file with `gateway.extraVolumes`, `gateway.extraVolumeMounts` and set `LICENSE_FILE` in `gateway.env`).
 
@@ -158,22 +156,6 @@ The response is shown **exactly once**:
 The license is bound to one or more domains, and the gateway checks the host of its public address against them. `host` (or, when set, `publicUrl`) must equal a licensed domain exactly. A wildcard (`*.ai.example.org`) matches only if the license was issued with it, and then only one label in front. On any other host, including an IP address, `localhost` or a name with a port, the dashboard and the admin API stay locked (`403 license_locked`). An install that was never licensed also answers `403 license_required` on the AI routes (gateway 1.18 and later); an install that was licensed before keeps serving AI traffic.
 
 Check the host in effect with `helm get notes cenodia -n cenodia` (the line "Dashboard and API") and compare it with the domain on your license in the portal. After a change, run `helm upgrade` and use the check on the dashboard's license page.
-
-## Evaluate on your machine
-
-To try cenodia without a public domain, license a domain you control, for example `eval.example.org`, map it to your machine, and run it on a local cluster. Do not use `localhost`: a license cannot be bound to it.
-
-1. Start a local cluster that publishes port 80 of your machine to an ingress controller (kind with an `extraPortMappings` entry for port 80 and ingress-nginx, or minikube with the ingress addon and `minikube tunnel`).
-2. Map both names to your machine in `/etc/hosts`:
-
-   ```
-   127.0.0.1  eval.example.org auth.eval.example.org
-   ```
-
-3. Copy [`charts/cenodia/ci/eval-values.yaml`](charts/cenodia/ci/eval-values.yaml), replace `eval.cenodia.test` with your licensed name (and `auth.eval.cenodia.test` with the matching Keycloak name), and install as in the quick start with `-f eval-values.yaml`.
-4. Open `http://eval.example.org`.
-
-`gateway.environment: dev` only lifts the https requirements of a production gateway; people still sign in through Keycloak. Evaluation installs carry no TLS: never use this for real data.
 
 ## How the pieces fit together
 
@@ -202,13 +184,13 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | Key | Default | Meaning |
 |---|---|---|
 | `host` | `cenodia.example.com` | Public host of the dashboard and the API. **Set this.** |
-| `publicUrl` | `""` | Full origin override (default `https://<host>`), for example `http://eval.example.org` for a local evaluation (see [Evaluate on your machine](#evaluate-on-your-machine); a license cannot be bound to `localhost`). When set it wins: the Ingress, the HTTPRoute, CORS and the realm all use its host. The same holds for `keycloak.publicUrl`. |
+| `publicUrl` | `""` | Full origin override (default `https://<host>`). When set it wins: the Ingress, the HTTPRoute, CORS and the realm all use its host. The same holds for `keycloak.publicUrl`. |
 | `image.registry` | `europe-west3-docker.pkg.dev/cenodia/cenodia` | Registry prefix of both images; override for a mirror. |
 | `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`, so `v1.17.2`) | Image tags. |
-| `imagePullSecrets` | `[{name: cenodia-pull}]` | Pull secrets. |
-| `registry.pullSecret.dockerconfigjson` | `""` | Let the chart create the pull secret `cenodia-pull`. |
+| `imagePullSecrets` | `[]` | Existing pull secrets. The chart refuses to render with neither this nor `imageCredentials`. |
+| `imageCredentials.dockerconfigjson` | `""` | Let the chart create the pull secret `cenodia-pull` (`--set-file`). |
 | `license.key` / `license.existingSecret` | `""` | The `lk_...` license key (`LICENSE_KEY`). |
-| `gateway.environment` | `prod` | `ENVIRONMENT`. Production requires an https `publicUrl`; use `dev` only for an http evaluation. |
+| `gateway.environment` | `prod` | `ENVIRONMENT`. Production requires an https `publicUrl`; a development value is refused on a real host. |
 | `gateway.replicaCount` | `1` | Above 1, also enable Redis. |
 | `gateway.existingSecret` | `""` | Secret with `API_KEY_PEPPER` and `CREDENTIAL_ENCRYPTION_KEY`; empty means the chart generates and keeps them. |
 | `gateway.env`, `gateway.extraEnv`, `gateway.extraEnvFrom` | empty | Any other gateway variable (map, EnvVar list, envFrom). |

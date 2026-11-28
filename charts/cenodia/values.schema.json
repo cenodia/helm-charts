@@ -47,11 +47,15 @@
         }
       }
     },
-    "registry": {
+    "imageCredentials": {
       "type": "object",
       "properties": {
-        "pullSecret": {
-          "type": "object"
+        "dockerconfigjson": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false

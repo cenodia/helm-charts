@@ -8,3 +8,5 @@ externalDatabase:
   host: db.example.internal
   existingSecret: cenodia-db-url
   existingSecretUrlKey: DATABASE_URL
+imagePullSecrets:
+  - name: cenodia-pull

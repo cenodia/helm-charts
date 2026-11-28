@@ -16,3 +16,5 @@ keycloak:
     username: keycloak
     existingSecret: cenodia-keycloak-db
     existingSecretKey: password
+imagePullSecrets:
+  - name: cenodia-pull

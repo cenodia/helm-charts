@@ -6,3 +6,5 @@ gateway:
 keycloak:
   host: localhost
   publicUrl: http://localhost:8180
+imagePullSecrets:
+  - name: cenodia-pull

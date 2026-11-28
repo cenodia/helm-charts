@@ -23,21 +23,21 @@ image:
   registry: europe-west3-docker.pkg.dev/cenodia/cenodia
   pullPolicy: IfNotPresent
 
-# -- Secrets that let the cluster pull the (private) images. See the README section
-# "Getting the registry pull secret". Every pod of the release uses them, so a
-# mirror that needs authentication also works for PostgreSQL, Redis and Keycloak.
-imagePullSecrets:
-  - name: cenodia-pull
+# -- Secrets that let the cluster pull the private images, as `[{name: ...}]`. Name an existing
+# Secret here, or let the chart create one from `imageCredentials.dockerconfigjson`. The chart
+# refuses to render with neither, unless `image.registry` points at a mirror. Every pod of the
+# release uses the list, so a mirror that needs authentication also works for PostgreSQL, Redis
+# and Keycloak.
+imagePullSecrets: []
 
-registry:
-  pullSecret:
-    # -- Name of the Secret the chart creates when `dockerconfigjson` is set. The default
-    # matches the Secret the portal downloads (`cenodia-pull`), and it is added to
-    # `imagePullSecrets` for you.
-    name: cenodia-pull
-    # -- Optional. The `.dockerconfigjson` content, raw JSON or base64. Off by default:
-    # prefer applying the file you download from the portal.
-    dockerconfigjson: ""
+imageCredentials:
+  # -- The registry credential for the private images as Docker config JSON (raw JSON or base64),
+  # usually the file from the AI Hub: `--set-file imageCredentials.dockerconfigjson=cenodia-pull.json`.
+  # The chart creates the pull Secret `name` from it and adds it to imagePullSecrets. The value
+  # lands in the Helm release history; for production prefer an existing Secret in imagePullSecrets.
+  dockerconfigjson: ""
+  # -- Name of the Secret the chart creates from `dockerconfigjson`.
+  name: cenodia-pull
 
 # -- Secrets the chart generates (API_KEY_PEPPER, CREDENTIAL_ENCRYPTION_KEY, passwords)
 # are created once and reused on every upgrade through `lookup`.

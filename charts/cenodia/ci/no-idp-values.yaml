@@ -2,3 +2,5 @@
 host: cenodia.test
 keycloak:
   enabled: false
+imagePullSecrets:
+  - name: cenodia-pull

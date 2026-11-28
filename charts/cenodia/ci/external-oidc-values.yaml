@@ -9,3 +9,5 @@ oidc:
 roleGroups:
   ADMIN: /cenodia-admins
   MEMBER: /cenodia-users
+imagePullSecrets:
+  - name: cenodia-pull

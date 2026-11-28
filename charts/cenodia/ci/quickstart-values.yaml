@@ -9,3 +9,5 @@ ingress:
   className: nginx
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
+imagePullSecrets:
+  - name: cenodia-pull

@@ -16,3 +16,5 @@ dashboard:
     enabled: true
 networkPolicy:
   enabled: true
+imagePullSecrets:
+  - name: cenodia-pull

@@ -55,8 +55,8 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "cenodia.imagePullSecrets" -}}
 {{- $names := list -}}
 {{- range .Values.imagePullSecrets }}{{ $names = append $names .name }}{{ end -}}
-{{- if and .Values.registry.pullSecret.dockerconfigjson (not (has .Values.registry.pullSecret.name $names)) -}}
-{{- $names = append $names .Values.registry.pullSecret.name -}}
+{{- if and .Values.imageCredentials.dockerconfigjson (not (has .Values.imageCredentials.name $names)) -}}
+{{- $names = append $names .Values.imageCredentials.name -}}
 {{- end -}}
 {{- if $names }}
 imagePullSecrets:
@@ -109,9 +109,25 @@ topologySpreadConstraints:
 {{- define "cenodia.keycloakPublicUrl" -}}
 {{- if .Values.keycloak.publicUrl -}}
 {{- trimSuffix "/" .Values.keycloak.publicUrl -}}
+{{- else if .Values.keycloak.host -}}
+{{- printf "https://%s" .Values.keycloak.host -}}
 {{- else -}}
-{{- printf "https://%s" (required "keycloak.host or keycloak.publicUrl must be set" .Values.keycloak.host) -}}
+{{- fail (printf "keycloak.host is required for a real host (%s): Keycloak must not share the dashboard's origin in production. Set keycloak.host (or keycloak.publicUrl) to its own name, or turn Keycloak off and use oidc.* or entra.*." (include "cenodia.publicHost" .)) -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+Local names: "localhost" and "*.localhost". Browsers treat them as a secure context over plain http
+and never resolve them off the machine. Usage: include "cenodia.isLocalHost" "cenodia.localhost"
+*/}}
+{{- define "cenodia.isLocalHost" -}}
+{{- $h := lower . -}}
+{{- if or (eq $h "localhost") (hasSuffix ".localhost" $h) -}}true{{- end -}}
+{{- end -}}
+
+{{/* The gateway's own rule: these ENVIRONMENT values are development, everything else production. */}}
+{{- define "cenodia.isDevEnvironment" -}}
+{{- if has (lower (trim .)) (list "dev" "development" "local" "test") -}}true{{- end -}}
 {{- end -}}
 
 {{/* Which identity provider is wired: keycloak, oidc, entra or none */}}
@@ -209,25 +225,34 @@ Usage: include "cenodia.guardGenerated" (dict "root" . "existing" $existing "nam
 {{- fail "No database is configured: postgresql.enabled is false, externalDatabase.host is empty and DB_BACKEND is not set in gateway.env or gateway.extraEnv. The gateway would fall back to Cosmos DB and exit. Enable postgresql, set externalDatabase.*, or set DB_BACKEND (mongodb, cosmos) with its variables." -}}
 {{- end -}}
 {{- end -}}
-{{/* The license is bound to the host, so a placeholder host can never work. Use the effective hosts (publicUrl wins over host), as the Ingress does. */}}
-{{- $hosts := list (include "cenodia.publicHost" .) -}}
-{{- if .Values.keycloak.enabled }}{{ $hosts = append $hosts (include "cenodia.keycloakHost" .) }}{{ end -}}
-{{- range $hosts -}}
-{{- if or (eq . "example.com") (hasSuffix ".example.com" .) -}}
-{{- fail (printf "The effective host is still example.com (%s). Set host (or publicUrl) and, with Keycloak, keycloak.host (or keycloak.publicUrl) to your real host names. The license is bound to the host." .) -}}
+{{/*
+A real host (anything but localhost or *.localhost) is https and production. A non-localhost
+http:// origin is not a secure context: the dashboard cannot sign in there (no PKCE), and
+CORS_ORIGIN must be https in a production gateway.
+*/}}
+{{- $urls := list (include "cenodia.publicUrl" .) -}}
+{{- if .Values.keycloak.enabled }}{{ $urls = append $urls (include "cenodia.keycloakPublicUrl" .) }}{{ end -}}
+{{- range $urls -}}
+{{- $u := urlParse . -}}
+{{- if and (eq $u.scheme "http") (not (include "cenodia.isLocalHost" $u.hostname)) -}}
+{{- fail (printf "%s uses http on a host that is not localhost or *.localhost. Browsers refuse sign-in on such a non-secure origin, and a production gateway refuses http. Use https (TLS at your ingress or load balancer), or a *.localhost host for a local install." .) -}}
 {{- end -}}
+{{- end -}}
+{{- $host := include "cenodia.publicHost" . -}}
+{{- if and (include "cenodia.isDevEnvironment" .Values.gateway.environment) (not (include "cenodia.isLocalHost" $host)) -}}
+{{- fail (printf "gateway.environment=%s is a development environment, allowed only in local mode (host localhost or *.localhost). The host %s is a real host: leave gateway.environment at its default." .Values.gateway.environment $host) -}}
 {{- end -}}
 {{/* The images are private: without a pull secret every pod ends in ImagePullBackOff. */}}
 {{- $pullSecrets := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets | default list -}}
 {{- if and (not $pullSecrets) (hasPrefix "europe-west3-docker.pkg.dev/cenodia/" .Values.image.registry) -}}
-{{- fail "No image pull secret is configured, but the images in image.registry are private. Create the pull secret from your registry key and name it in imagePullSecrets, set registry.pullSecret.dockerconfigjson, or point image.registry at a mirror (see the README, \"Getting the registry pull secret\")." -}}
+{{- fail "No image pull secret is configured, but the images in image.registry are private. Pass the registry credential from the AI Hub with --set-file imageCredentials.dockerconfigjson=cenodia-pull.json, name an existing pull Secret in imagePullSecrets, or point image.registry at a mirror (see the README, \"Registry credentials\")." -}}
 {{- end -}}
 {{/* Only against a live cluster (lookup is empty in helm template): the named Secrets must exist. A Secret the chart creates itself from dockerconfigjson does not exist yet on the first install. */}}
 {{- if lookup "v1" "Namespace" "" "" -}}
 {{- range $pullSecrets -}}
-{{- $chartCreates := and $.Values.registry.pullSecret.dockerconfigjson (eq .name $.Values.registry.pullSecret.name) -}}
+{{- $chartCreates := and $.Values.imageCredentials.dockerconfigjson (eq .name $.Values.imageCredentials.name) -}}
 {{- if and (not $chartCreates) (not (lookup "v1" "Secret" $.Release.Namespace .name)) -}}
-{{- fail (printf "The image pull secret %q does not exist in namespace %q. Create it first (see the README, \"Getting the registry pull secret\"); the pods would end in ImagePullBackOff." .name $.Release.Namespace) -}}
+{{- fail (printf "The image pull secret %q does not exist in namespace %q. Create it first, or pass --set-file imageCredentials.dockerconfigjson=cenodia-pull.json (see the README, \"Registry credentials\"); the pods would end in ImagePullBackOff." .name $.Release.Namespace) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

@@ -36,7 +36,6 @@ combos=(
   "ingress:ci/ingress-values.yaml"
   "httproute:ci/httproute-values.yaml"
   "smoke:ci/smoke-values.yaml"
-  "eval:ci/eval-values.yaml"
   "quickstart:ci/quickstart-values.yaml"
 )
 
@@ -111,18 +110,26 @@ expect_failure "external Keycloak database without a password" "keycloak.databas
 expect_failure "HTTPRoute without parentRefs" "httpRoute.parentRefs is required" -f "$defaults" --set httpRoute.enabled=true
 expect_failure "unknown top-level value (schema)" "gatewway" -f "$defaults" --set gatewway.replicaCount=2
 expect_failure "unknown value in a strict section (schema)" "allowGenerate" -f "$defaults" --set secrets.allowGenerate=true
-expect_failure "lower-case role group (schema)" "roleGroups" -f "$defaults" --set roleGroups.admin=/admins
+expect_failure "lower-case role group (schema)" "DEVELOPER" -f "$defaults" --set roleGroups.admin=/admins
 
-# Guards that fail early: the example host and a missing image pull secret. defaults-values.yaml
-# sets a real host and keycloak.host, so each case below isolates one guard.
-expect_failure "host still example.com" "The effective host is still example.com"
-expect_failure "publicUrl on example.com" "The effective host is still example.com" \
-  -f "$defaults" --set publicUrl=https://x.example.com
-expect_failure "keycloak.host on example.com" "The effective host is still example.com" \
-  -f "$defaults" --set keycloak.host=keycloak.example.com
+# Guards that fail early. defaults-values.yaml sets a real host, keycloak.host and a pull secret,
+# so each case below isolates one guard.
+# A real host is https and production: http and a development ENVIRONMENT are local-mode only.
+expect_failure "http publicUrl on a real host" "uses http on a host that is not localhost" \
+  -f "$defaults" --set publicUrl=http://cenodia.test
+expect_failure "http keycloak.publicUrl on a real host" "uses http on a host that is not localhost" \
+  -f "$defaults" --set keycloak.publicUrl=http://auth.cenodia.test
+expect_failure "dev on a real host" "is a development environment" -f "$defaults" --set gateway.environment=dev
+expect_failure "Development (any spelling) on a real host" "is a development environment" \
+  -f "$defaults" --set gateway.environment=Development
+expect_failure "a real host without keycloak.host" "keycloak.host is required for a real host" \
+  -f "$defaults" --set keycloak.host=
+expect_success "http and dev on a localhost name" -f "$defaults" --set publicUrl=http://cenodia.localhost:8080 \
+  --set keycloak.publicUrl=http://auth.localhost:8080 --set gateway.environment=dev
+# The images are private: a pull secret must be named, or the chart creates one from the credential file.
 expect_failure "no pull secret" "No image pull secret is configured" -f "$defaults" --set 'imagePullSecrets=null'
-expect_success "pull secret via dockerconfigjson" \
-  -f "$defaults" --set 'imagePullSecrets=null' --set registry.pullSecret.dockerconfigjson=e30=
+expect_success "pull secret from imageCredentials.dockerconfigjson (--set-file)" -f "$defaults" \
+  --set 'imagePullSecrets=null' --set-file imageCredentials.dockerconfigjson=hack/testdata/cenodia-pull.json
 expect_success "mirror registry without pull secret" \
   -f "$defaults" --set 'imagePullSecrets=null' --set image.registry=mirror.test/cenodia
 
