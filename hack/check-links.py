@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""Check that the relative links of Markdown files resolve: the file exists and, for README.md
-anchors, a heading with that GitHub anchor exists. Keeps the skill and the README in step.
+"""Check that the links of Markdown files resolve: relative links and links into this repository on
+GitHub (https://github.com/cenodia/helm-charts/blob/main/<path>) must name an existing file and, for
+a Markdown anchor, an existing heading. Keeps the skill, the chart README and the README in step.
+A file checked through a symlinked path (the skill under .claude/skills) must still resolve, so
+links meant for both places use the GitHub form.
 
 usage: check-links.py FILE.md...
 """
@@ -19,15 +22,23 @@ def anchors(path):
     return found
 
 
+REPO = "https://github.com/cenodia/helm-charts/blob/main/"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
 def main(files):
     errors = []
     for md in files:
         base = os.path.dirname(md)
         for target in re.findall(r"\]\(([^)\s]+)\)", open(md, encoding="utf-8").read()):
-            if re.match(r"[a-z]+:", target):
-                continue  # an absolute URL
-            path, _, anchor = target.partition("#")
-            dest = os.path.normpath(os.path.join(base, path)) if path else md
+            if target.startswith(REPO):
+                path, _, anchor = target[len(REPO):].partition("#")
+                dest = os.path.relpath(os.path.join(ROOT, path))
+            elif re.match(r"[a-z]+:", target):
+                continue  # another absolute URL
+            else:
+                path, _, anchor = target.partition("#")
+                dest = os.path.normpath(os.path.join(base, path)) if path else md
             if not os.path.exists(dest):
                 errors.append(f"{md}: {target}: {dest} does not exist")
             elif anchor and dest.endswith(".md") and anchor not in anchors(dest):
