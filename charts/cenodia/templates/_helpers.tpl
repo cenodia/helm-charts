@@ -117,9 +117,9 @@ topologySpreadConstraints:
 {{- include "cenodia.isLocalHost" (include "cenodia.publicHost" .) -}}
 {{- end -}}
 
-{{/* The bundled edge proxy runs in local mode only. */}}
+{{/* The bundled edge proxy: local mode's only way in. */}}
 {{- define "cenodia.edgeEnabled" -}}
-{{- if and (include "cenodia.isLocal" .) .Values.local.edge.enabled -}}true{{- end -}}
+{{- include "cenodia.isLocal" . -}}
 {{- end -}}
 
 {{/*
@@ -374,6 +374,20 @@ CORS_ORIGIN must be https in a production gateway.
 {{- end -}}
 {{- if and (not (include "cenodia.isDevEnvironment" $env)) (eq (urlParse (include "cenodia.publicUrl" .)).scheme "http") -}}
 {{- fail (printf "gateway.environment=%s is a production environment, and a production gateway refuses the http origin %s (CORS_ORIGIN must be https). Leave gateway.environment at auto for local mode." $env (include "cenodia.publicUrl" .)) -}}
+{{- end -}}
+{{/*
+Local mode stays on the workstation: a development gateway is reached through kubectl port-forward and the
+edge proxy only, never through a load balancer, a node port, an Ingress or an HTTPRoute.
+*/}}
+{{- if include "cenodia.isLocal" . -}}
+{{- $exposed := list -}}
+{{- if ne .Values.gateway.service.type "ClusterIP" }}{{ $exposed = append $exposed (printf "gateway.service.type=%s" .Values.gateway.service.type) }}{{ end -}}
+{{- if ne .Values.dashboard.service.type "ClusterIP" }}{{ $exposed = append $exposed (printf "dashboard.service.type=%s" .Values.dashboard.service.type) }}{{ end -}}
+{{- if .Values.ingress.enabled }}{{ $exposed = append $exposed "ingress.enabled" }}{{ end -}}
+{{- if .Values.httpRoute.enabled }}{{ $exposed = append $exposed "httpRoute.enabled" }}{{ end -}}
+{{- if $exposed -}}
+{{- fail (printf "Local mode (host %s) is for this workstation: it runs a development gateway over plain http and is reached through kubectl port-forward only, so %s is refused. To expose cenodia, set host to your licensed domain (https, production settings) and enable ingress or httpRoute, see the README, \"Production install\"." $host (join ", " $exposed)) -}}
+{{- end -}}
 {{- end -}}
 {{/* Keycloak shares the dashboard's origin in local mode only; on a real host it has its own host name (Ingress and HTTPRoute route by host name, whatever the port). */}}
 {{- if and .Values.keycloak.enabled (not (include "cenodia.isLocal" .)) (eq (lower (include "cenodia.keycloakHost" .)) (lower $host)) -}}

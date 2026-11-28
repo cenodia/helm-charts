@@ -30,13 +30,13 @@ publicUrl: ""
 local:
   # -- The port in the browser: the public URL is http://<host>:<port> (port 80 adds no port).
   # It is part of every URL, the token issuer and the realm's redirect URIs, so the local port of
-  # `kubectl port-forward` must be this port. Behind a local ingress controller on port 80, set 80.
+  # `kubectl port-forward` must be this port.
   port: 8080
+  # -- A small reverse proxy (Caddy) that serves the dashboard, the API (exposure.gatewayPaths)
+  # and Keycloak (/realms, /resources) on one origin, behind a ClusterIP Service. Rendered in local
+  # mode, which is for a workstation: the chart refuses a LoadBalancer or NodePort Service, an
+  # Ingress and an HTTPRoute there.
   edge:
-    # -- A small reverse proxy (Caddy) that serves the dashboard, the API (exposure.gatewayPaths)
-    # and Keycloak (/realms, /resources) on one origin, behind a ClusterIP Service. Only rendered
-    # in local mode. Set false when you expose local mode through your own Ingress or HTTPRoute.
-    enabled: true
     image:
       registry: docker.io
       repository: library/caddy

@@ -25,7 +25,6 @@ schemas=(
 combos=(
   "defaults:$chart/ci/defaults-values.yaml"
   "real-host:$chart/ci/real-host-values.yaml"
-  "local-ingress:$chart/ci/local-ingress-values.yaml"
   "external-db:$chart/ci/external-db-values.yaml"
   "external-db-url:$chart/ci/external-db-url-values.yaml"
   "external-db-password:$chart/ci/external-db-password-values.yaml"
@@ -164,8 +163,15 @@ expect_render "local mode defaults (the one command)" "env:gateway:ENVIRONMENT=d
 expect_render "local mode on port 80" "env:gateway:CORS_ORIGIN=http://cenodia.localhost" -f "$local" --set local.port=80
 expect_render "explicit resources win over the preset" "mem:gateway=300Mi mem:dashboard=96Mi" \
   -f "$local" --set gateway.resources.requests.memory=300Mi
-expect_render "local mode with the edge off" "no:Deployment:edge env:gateway:ENVIRONMENT=dev npfrom:gateway=*" \
-  -f "$local" --set local.edge.enabled=false
+# Local mode stays on the workstation: no other Service type, no Ingress, no HTTPRoute.
+expect_failure "a LoadBalancer gateway Service in local mode" "is for this workstation" \
+  -f "$local" --set gateway.service.type=LoadBalancer
+expect_failure "a NodePort dashboard Service in local mode" "is for this workstation" \
+  -f "$local" --set dashboard.service.type=NodePort
+expect_failure "an Ingress in local mode" "is for this workstation" \
+  -f "$local" --set ingress.enabled=true --set ingress.tls.enabled=false
+expect_failure "an HTTPRoute in local mode" "is for this workstation" \
+  -f "$local" --set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=gw'
 expect_render "a real host: production, no edge, today's resources" "env:gateway:ENVIRONMENT=prod \
   env:gateway:CORS_ORIGIN=https://cenodia.test env:keycloak:KC_HOSTNAME=https://auth.cenodia.test \
   env:keycloak:KC_CACHE=local no:Deployment:edge mem:gateway=1Gi mem:keycloak=1536Mi npfrom:gateway=*" -f "$real"

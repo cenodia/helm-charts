@@ -88,7 +88,9 @@ A host `localhost` or `*.localhost`, the default `cenodia.localhost`, is local m
 - A small edge proxy (Caddy, pinned by digest, behind a ClusterIP Service) serves the dashboard, the API and Keycloak on that one origin. Nothing is published outside the cluster; you reach it with the one `kubectl port-forward`, and the NetworkPolicy admits only the edge proxy to the other components.
 - `resourcesPreset: auto` picks small requests: about 0.95 GiB of memory and 0.26 CPU in total.
 
-Keep the port. The realm is imported on Keycloak's first start, and its redirect URIs and the token issuer carry `local.port`; a browser on another port ends at Keycloak's "Invalid parameter: redirect_uri". For another port install with `--set local.port=9090` and forward `9090:8080`. To use a local ingress controller on port 80 instead of the port-forward, set `local.edge.enabled=false`, `local.port=80`, `ingress.enabled=true`, `ingress.className` and `ingress.tls.enabled=false` ([`ci/local-ingress-values.yaml`](charts/cenodia/ci/local-ingress-values.yaml)).
+Keep the port. The realm is imported on Keycloak's first start, and its redirect URIs and the token issuer carry `local.port`; a browser on another port ends at Keycloak's "Invalid parameter: redirect_uri". For another port install with `--set local.port=9090` and forward `9090:8080`.
+
+Local mode is for a workstation. It runs a development gateway over plain http, so the chart refuses a LoadBalancer or NodePort Service, an Ingress and an HTTPRoute there; for anything other people reach, set a real host, see [Production install](#production-install). `networkPolicy.allowFrom` keeps its meaning: empty admits only the edge proxy to the other components, while the edge proxy itself admits any pod (the port-forward passes no NetworkPolicy).
 
 The sign-in was tested in Chromium. Firefox treats `*.localhost` the same way by specification (not tested here); Safari is not verified. On any other host the chart refuses `http://` addresses and a development `ENVIRONMENT`, and in local mode it refuses `gateway.environment=prod` with an http address, where the gateway would not start.
 
@@ -223,7 +225,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `host` | `cenodia.localhost` | Public host of the dashboard and the API; the domain of your license. `localhost` or `*.localhost` is local mode. |
 | `publicUrl` | `""` | Full origin override (default `https://<host>`, in local mode `http://<host>:<local.port>`). When set, the Ingress, the HTTPRoute, CORS and the realm use its host. The same holds for `keycloak.publicUrl`. |
 | `local.port` | `8080` | The browser's port in local mode. |
-| `local.edge.enabled`, `local.edge.image.*` | `true`, Caddy `2.11.9-alpine` by digest | The edge proxy of local mode. |
+| `local.edge.image.*` | Caddy `2.11.9-alpine` by digest | The edge proxy of local mode. |
 | `resourcesPreset` | `auto` | `small` in local mode, `standard` on a real host; a component's own `resources` win. |
 | `image.registry` | `europe-west3-docker.pkg.dev/cenodia/cenodia` | Registry prefix of both images; override for a mirror. |
 | `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`) | Image tags. |
@@ -249,7 +251,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `keycloak.exposeAdminConsole` | `false` | Publish only `/realms` and `/resources`; the admin console stays behind `kubectl port-forward`. |
 | `keycloak.initialUser.*` | enabled, user `owner` | First user in the realm, role Owner. |
 | `oidc.*`, `entra.*`, `roleGroups` | empty | Your own identity provider when Keycloak is off. |
-| `ingress.*`, `httpRoute.*` | off | Exposure on a real host (or local mode behind your own controller). |
+| `ingress.*`, `httpRoute.*` | off | Exposure on a real host (refused in local mode). |
 | `exposure.gatewayPaths`, `exposure.extraGatewayPaths` | see below | Paths sent to the gateway. |
 | `networkPolicy.enabled`, `networkPolicy.allowFrom` | `true`, `[]` | Ingress NetworkPolicies (needs a CNI that enforces them). |
 | `metrics.apiKey` / `metrics.existingSecret` | `""` | Sets `METRICS_API_KEY` so `/metrics` needs the key. |
@@ -404,7 +406,7 @@ httpRoute:
 
 `/api`, `/v1`, `/v1beta`, `/mcp`, `/proxy`, `/integrations`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/.well-known/mcp-client`, `/.well-known/openid-configuration`, `/.well-known/jwks.json`.
 
-`/healthz`, `/readyz`, `/startupz` and `/metrics` are not exposed; add them with `exposure.extraGatewayPaths` if you need them (`/metrics` should then have `METRICS_API_KEY` set). The Ingress and the HTTPRoute send `keycloak.host` to Keycloak, but only its `/realms` and `/resources` paths unless `keycloak.exposeAdminConsole` is set; with Keycloak on the shared origin (local mode) those two paths go on the main host instead. Host names always come from `publicUrl` / `keycloak.publicUrl`, the same values the gateway, the dashboard and the realm use.
+`/healthz`, `/readyz`, `/startupz` and `/metrics` are not exposed; add them with `exposure.extraGatewayPaths` if you need them (`/metrics` should then have `METRICS_API_KEY` set). The Ingress and the HTTPRoute send `keycloak.host` to Keycloak, but only its `/realms` and `/resources` paths unless `keycloak.exposeAdminConsole` is set. Host names always come from `publicUrl` / `keycloak.publicUrl`, the same values the gateway, the dashboard and the realm use.
 
 **Timeouts and size.** LLM answers can stream for minutes and request bodies can be large (the gateway accepts up to 128 MiB by default): raise your controller's read or idle timeout and body limit and turn buffering off, see [Swap a component](#swap-a-component).
 

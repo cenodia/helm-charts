@@ -8,7 +8,6 @@
 {{- fail "httpRoute.parentRefs is required when httpRoute.enabled (the Gateway to attach to)" }}
 {{- end }}
 {{- $kcPaths := ternary (list "/") (list "/realms" "/resources") .Values.keycloak.exposeAdminConsole }}
-{{- $sameOrigin := include "cenodia.keycloakSameOrigin" . }}
 {{- $kc := include "cenodia.componentName" (dict "root" . "component" "keycloak") }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -39,18 +38,6 @@ spec:
       backendRefs:
         - name: {{ $gw }}
           port: {{ .Values.gateway.service.port }}
-    {{- if $sameOrigin }}
-    {{- /* Local mode: Keycloak shares the origin. */}}
-    - matches:
-        {{- range (list "/realms" "/resources") }}
-        - path:
-            type: PathPrefix
-            value: {{ . | quote }}
-        {{- end }}
-      backendRefs:
-        - name: {{ $kc }}
-          port: 8080
-    {{- end }}
     - matches:
         - path:
             type: PathPrefix
@@ -62,7 +49,7 @@ spec:
       backendRefs:
         - name: {{ $dash }}
           port: {{ .Values.dashboard.service.port }}
-{{- if and .Values.keycloak.enabled (not $sameOrigin) }}
+{{- if .Values.keycloak.enabled }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

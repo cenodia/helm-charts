@@ -5,8 +5,8 @@
 {{- $dash := include "cenodia.componentName" (dict "root" . "component" "dashboard") }}
 {{- $paths := concat .Values.exposure.gatewayPaths .Values.exposure.extraGatewayPaths }}
 {{- $host := include "cenodia.publicHost" . }}
-{{- $sameOrigin := include "cenodia.keycloakSameOrigin" . }}
-{{- $ownKcHost := and .Values.keycloak.enabled (not $sameOrigin) }}
+{{- /* Only on a real host (local mode refuses an Ingress), where Keycloak always has its own host. */}}
+{{- $ownKcHost := .Values.keycloak.enabled }}
 {{- $kcHost := "" }}
 {{- if $ownKcHost }}{{ $kcHost = include "cenodia.keycloakHost" . }}{{ end }}
 {{- $kc := include "cenodia.componentName" (dict "root" . "component" "keycloak") }}
@@ -48,18 +48,6 @@ spec:
                 name: {{ $gw }}
                 port:
                   name: http
-          {{- end }}
-          {{- if $sameOrigin }}
-          {{- /* Local mode: Keycloak shares the origin. */}}
-          {{- range (list "/realms" "/resources") }}
-          - path: {{ . | quote }}
-            pathType: Prefix
-            backend:
-              service:
-                name: {{ $kc }}
-                port:
-                  name: http
-          {{- end }}
           {{- end }}
           - path: /
             pathType: Prefix

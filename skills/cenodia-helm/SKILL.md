@@ -18,7 +18,7 @@ The chart lives in this repository: `charts/cenodia` (values with comments in `c
 
 1. Prerequisites and the one command: [Quick start on your machine](../../README.md#quick-start-on-your-machine). The images are private, so the registry credential is needed even without a license: [Registry credentials](../../README.md#registry-credentials).
 2. After the install: run the printed `kubectl port-forward svc/<release>-edge 8080:8080`, read the `owner` password from the Keycloak Secret, open `http://cenodia.localhost:8080`, sign in and change the password.
-3. What local mode derives and its limits (keep `local.port`, browsers, a local ingress controller instead): [Local mode](../../README.md#local-mode).
+3. What local mode derives and its limits (keep `local.port`, browsers, workstation only: no LoadBalancer, NodePort, Ingress or HTTPRoute): [Local mode](../../README.md#local-mode).
 
 ## Enter the license
 
