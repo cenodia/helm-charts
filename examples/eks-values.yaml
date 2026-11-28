@@ -6,6 +6,8 @@
 #              PostgreSQL 15 and later refuses plain connections by default).
 #   Redis      Amazon ElastiCache (Valkey or Redis OSS, cluster mode disabled) with in-transit
 #              encryption: REDIS_URL is rediss://... (cenodia 1.18 and later).
+#              The server certificate chains to a public root (Amazon Trust Services), so no
+#              externalRedis.sslRootCert is needed.
 #   Sign-in    Amazon Cognito instead of the bundled Keycloak.
 #
 # Before the install (outside this chart):

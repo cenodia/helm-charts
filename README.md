@@ -183,7 +183,7 @@ Each file lists, in its header, what you create outside the chart (Secrets, the 
 |---|---|---|---|
 | Host and exposure | `cenodia.localhost` over http through the edge proxy | `host`, plus `ingress.*` or `httpRoute.*` | DNS, an ingress controller or Gateway API implementation, a certificate |
 | Database | PostgreSQL StatefulSet | `postgresql.enabled=false`, `externalDatabase.*`, `keycloak.database.*` | the databases `cenodia` and `keycloak` with their users |
-| Redis | none (limits per pod); `redis.enabled` adds a small Valkey | `REDIS_URL` from a Secret in `gateway.extraEnv` | a Redis endpoint |
+| Redis | none (limits per pod); `redis.enabled` adds a small Valkey | `REDIS_URL` from a Secret in `gateway.extraEnv`, and `externalRedis.sslRootCert` for a private CA | a Redis endpoint, its CA Secret if the CA is private |
 | Sign-in | Keycloak with the `cenodia` realm | `keycloak.enabled=false` plus `oidc.*` or `entra.*`, and `roleGroups.OWNER` | an OIDC client or Entra app registrations |
 | License | entered on the lock screen | `license.existingSecret` | the `lk_...` key for your host |
 | Images | the private registry with your pull credential | `imagePullSecrets` (an existing Secret), or `image.registry` for a mirror | the credential, or a mirror |
@@ -193,7 +193,7 @@ Each file lists, in its header, what you create outside the chart (Secrets, the 
 
 **Database.** `externalDatabase.sslMode` (`require`, `verify-ca`, `verify-full`) is appended to `DATABASE_URL`; all three mean verified TLS in the gateway (chain and host name), against `externalDatabase.sslRootCert` (a Secret with your CA bundle, mounted read-only) or else the system roots. `verify-ca` and `verify-full` require `sslRootCert`. Keycloak's database has its own `keycloak.database.sslMode` and `sslRootCert`; for Keycloak `require` encrypts without verifying, so use `verify-full`. With a database proxy such as the Cloud SQL Auth Proxy, run it as a native sidecar in `gateway.extraInitContainers` and `keycloak.extraInitContainers` (`restartPolicy: Always`, Kubernetes 1.29+), give the pods a ServiceAccount bound to the cloud identity (`serviceAccountName`), and point the hosts at `127.0.0.1` without `sslMode`.
 
-**Redis.** Set `REDIS_URL` from a Secret (`redis://` or, from cenodia 1.18, `rediss://` for TLS). A gateway that cannot use the configured Redis only logs a warning and falls back to limits per pod, so check the gateway log after a change.
+**Redis.** Set `REDIS_URL` from a Secret (`redis://` or, from cenodia 1.18, `rediss://` for TLS). A gateway that cannot use the configured Redis only logs a warning and falls back to limits per pod, so check the gateway log after a change. A managed Redis whose server certificate comes from a private CA (GCP Memorystore signs per instance) needs that CA, like the database: `externalRedis.sslRootCert.existingSecret` names a Secret with the PEM bundle (key `externalRedis.sslRootCert.key`, default `ca.crt`), mounted read-only and passed as `REDIS_SSL_ROOT_CERT`; the bundle is added to the system roots, and a gateway that cannot read it refuses to start. It needs a `rediss://` URL: the chart refuses it with a `redis://` URL it can see (a URL from a Secret cannot be checked, and the gateway ignores the CA with a warning there). ElastiCache and Azure Cache for Redis chain to public roots and need none.
 
 **Sign-in.** With your own provider, map a group to `OWNER` before the first sign-in, see [The first administrator](#the-first-administrator).
 
@@ -243,6 +243,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `dashboard.*` | | The same shape: `replicaCount`, `resources`, `pdb`, `extraEnv`, ... |
 | `postgresql.enabled` | `true` | Bundled PostgreSQL 17 (StatefulSet, 8 Gi volume). |
 | `externalDatabase.*` | | Your own PostgreSQL when `postgresql.enabled=false`, with `sslMode` and `sslRootCert` for TLS. |
+| `externalRedis.sslRootCert.*` | | CA bundle Secret (`existingSecret`, `key`) for an external `rediss://` Redis with a private CA; sets `REDIS_SSL_ROOT_CERT`. |
 | `redis.enabled` | `false` | Bundled cache-only Valkey (Redis protocol) with a generated password; sets `REDIS_URL`. |
 | `keycloak.enabled` | `true` | Bundled Keycloak with the cenodia realm. |
 | `keycloak.host` | `""` | Public host of Keycloak; required on a real host, empty in local mode (shared origin). |
@@ -375,6 +376,9 @@ gateway:
   extraEnv:
     - name: REDIS_URL
       valueFrom: {secretKeyRef: {name: cenodia-redis, key: url}}
+externalRedis:
+  sslRootCert:
+    existingSecret: cenodia-redis-ca   # only for a private CA, as GCP Memorystore: key ca.crt
 ```
 
 The password of the bundled cache goes into `REDIS_URL`, and the gateway's client percent-decodes it. A password you supply in `redis.existingSecret` must therefore not contain `/`, `?`, `#` or `%` (the same holds for a database password in `externalDatabase`). Use letters and digits, or pass the complete URL yourself with `gateway.extraEnv`. The bundled cache is Valkey, a BSD-licensed Redis-compatible server; it keeps nothing on disk.

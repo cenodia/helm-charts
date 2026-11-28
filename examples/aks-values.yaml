@@ -7,6 +7,7 @@
 #              later; the server requires TLS by default).
 #   Redis      the bundled Valkey for shared limits. Azure Managed Redis accepts TLS only: use it
 #              with REDIS_URL rediss://... (cenodia 1.18 and later) instead of redis.enabled.
+#              Its certificate chains to a public root, so no externalRedis.sslRootCert is needed.
 #   Sign-in    Microsoft Entra ID instead of the bundled Keycloak.
 #
 # Before the install (outside this chart):

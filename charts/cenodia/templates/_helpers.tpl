@@ -438,6 +438,16 @@ edge proxy only, never through a load balancer, a node port, an Ingress or an HT
 {{- fail (printf "keycloak.database.sslRootCert.existingSecret is required with keycloak.database.sslMode=%s: Keycloak verifies its database against that CA bundle." $kdb.sslMode) -}}
 {{- end -}}
 {{- end -}}
+{{/* A CA bundle for Redis only makes sense with rediss://. The URL is known at render time only when it is a literal value (the bundled Valkey, gateway.env or gateway.extraEnv); one from a Secret cannot be checked. */}}
+{{- if .Values.externalRedis.sslRootCert.existingSecret -}}
+{{- $redisUrl := "" -}}
+{{- if .Values.redis.enabled -}}{{- $redisUrl = "redis://" -}}{{- end -}}
+{{- if hasKey .Values.gateway.env "REDIS_URL" -}}{{- $redisUrl = toString .Values.gateway.env.REDIS_URL -}}{{- end -}}
+{{- range .Values.gateway.extraEnv -}}{{- if and (eq (toString .name) "REDIS_URL") (hasKey . "value") -}}{{- $redisUrl = toString .value -}}{{- end -}}{{- end -}}
+{{- if and $redisUrl (not (hasPrefix "rediss://" (lower $redisUrl))) -}}
+{{- fail "externalRedis.sslRootCert.existingSecret needs a rediss:// Redis URL, but REDIS_URL is not rediss:// (the bundled redis.enabled cache is plain too). The CA verifies a TLS server: use a rediss:// URL for your managed Redis, or remove externalRedis.sslRootCert." -}}
+{{- end -}}
+{{- end -}}
 {{/* The images are private: without a pull secret every pod ends in ImagePullBackOff. */}}
 {{- $pullSecrets := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets | default list -}}
 {{- if and (not $pullSecrets) (hasPrefix "europe-west3-docker.pkg.dev/cenodia/" .Values.image.registry) -}}

@@ -449,6 +449,25 @@
       },
       "additionalProperties": false
     },
+    "externalRedis": {
+      "type": "object",
+      "properties": {
+        "sslRootCert": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "redis": {
       "type": "object",
       "properties": {

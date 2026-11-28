@@ -5,6 +5,8 @@
 {{- include "cenodia.validate" . -}}
 {{- /* The CA bundle of an external database (TLS); the bundled PostgreSQL stays in-namespace and plain. */}}
 {{- $dbCa := and (not .Values.postgresql.enabled) .Values.externalDatabase.sslRootCert.existingSecret -}}
+{{- /* The CA bundle of an external Redis behind rediss:// (a private CA, for example GCP Memorystore). */}}
+{{- $redisCa := .Values.externalRedis.sslRootCert.existingSecret -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -174,6 +176,10 @@ spec:
             - name: REDIS_URL
               value: {{ printf "redis://:$(CENODIA_REDIS_PASSWORD)@%s:6379" (include "cenodia.componentName" (dict "root" . "component" "redis")) | quote }}
             {{- end }}
+            {{- if $redisCa }}
+            - name: REDIS_SSL_ROOT_CERT
+              value: {{ printf "/etc/cenodia/redis-ca/%s" .Values.externalRedis.sslRootCert.key | quote }}
+            {{- end }}
             {{- if or .Values.metrics.apiKey .Values.metrics.existingSecret }}
             - name: METRICS_API_KEY
               valueFrom:
@@ -252,6 +258,11 @@ spec:
               mountPath: /etc/cenodia/db-ca
               readOnly: true
             {{- end }}
+            {{- if $redisCa }}
+            - name: redis-ca
+              mountPath: /etc/cenodia/redis-ca
+              readOnly: true
+            {{- end }}
             {{- with .Values.gateway.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -265,6 +276,11 @@ spec:
         - name: db-ca
           secret:
             secretName: {{ $dbCa }}
+        {{- end }}
+        {{- if $redisCa }}
+        - name: redis-ca
+          secret:
+            secretName: {{ $redisCa }}
         {{- end }}
         {{- with .Values.gateway.extraVolumes }}
         {{- toYaml . | nindent 8 }}

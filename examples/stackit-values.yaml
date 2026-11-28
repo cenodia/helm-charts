@@ -8,7 +8,9 @@
 #              Keycloak encrypts without verifying. If your instance's certificate comes from its
 #              own CA, put that CA into a Secret and use verify-full with sslRootCert for both.
 #   Redis      the bundled Valkey for shared limits (or a STACKIT Redis / Key Value Store
-#              instance through REDIS_URL in gateway.extraEnv).
+#              instance through REDIS_URL in gateway.extraEnv). If that instance presents a
+#              certificate from a private CA over rediss://, put the CA into a Secret and set
+#              externalRedis.sslRootCert.existingSecret (cenodia 1.18 and later).
 #   Sign-in    the bundled Keycloak on its own host, with its own database on the same instance.
 #
 # Before the install (outside this chart):

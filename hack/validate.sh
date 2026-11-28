@@ -281,6 +281,28 @@ expect_failure "sslMode with a DATABASE_URL from a Secret" "put sslmode into tha
   -f "$chart/ci/external-db-url-values.yaml" --set externalDatabase.sslMode=require
 expect_failure "unknown sslMode (schema)" "sslMode" -f "$real" --set externalDatabase.sslMode=bogus
 
+# A managed Redis with a private CA (GCP Memorystore): the CA Secret is mounted read-only and named
+# in REDIS_SSL_ROOT_CERT (gateway 1.18); without the value neither appears.
+redis_ca='[{"name":"REDIS_URL","value":"rediss://10.0.0.3:6378"}]'
+expect_render "externalRedis.sslRootCert mounts the CA and sets the env" \
+  "env:gateway:REDIS_SSL_ROOT_CERT=/etc/cenodia/redis-ca/server-ca.pem mount:gateway=/etc/cenodia/redis-ca \
+  env:gateway:REDIS_URL=rediss://10.0.0.3:6378" -f "$real" \
+  --set externalRedis.sslRootCert.existingSecret=memorystore-ca --set externalRedis.sslRootCert.key=server-ca.pem \
+  --set-json "gateway.extraEnv=$redis_ca"
+expect_render "externalRedis.sslRootCert defaults to the key ca.crt, with a URL from a Secret" \
+  "env:gateway:REDIS_SSL_ROOT_CERT=/etc/cenodia/redis-ca/ca.crt mount:gateway=/etc/cenodia/redis-ca" -f "$real" \
+  --set externalRedis.sslRootCert.existingSecret=memorystore-ca \
+  --set-json 'gateway.extraEnv=[{"name":"REDIS_URL","valueFrom":{"secretKeyRef":{"name":"r","key":"url"}}}]'
+expect_render "without externalRedis.sslRootCert there is no Redis CA" \
+  "noenv:gateway:REDIS_SSL_ROOT_CERT nomount:gateway=/etc/cenodia/redis-ca" -f "$real" --set-json "gateway.extraEnv=$redis_ca"
+expect_failure "a Redis CA with a redis:// URL" "externalRedis.sslRootCert.existingSecret needs a rediss://" -f "$real" \
+  --set externalRedis.sslRootCert.existingSecret=memorystore-ca \
+  --set-json 'gateway.extraEnv=[{"name":"REDIS_URL","value":"redis://10.0.0.3:6379"}]'
+expect_failure "a Redis CA with the bundled Redis" "externalRedis.sslRootCert.existingSecret needs a rediss://" -f "$real" \
+  --set externalRedis.sslRootCert.existingSecret=memorystore-ca --set redis.enabled=true
+expect_render "the GKE example verifies Memorystore against its server CA" \
+  "env:gateway:REDIS_SSL_ROOT_CERT=/etc/cenodia/redis-ca/ca.crt mount:gateway=/etc/cenodia/redis-ca" -f examples/gke-values.yaml
+
 # The README cannot drift: its one command is exactly this and renders (local mode, the chart
 # creates the pull Secret), and its production values block equals ci/production-values.yaml
 # (rendered above as the "production" combination).

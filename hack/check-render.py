@@ -7,6 +7,7 @@ usage: check-render.py ASSERTION... < rendered.yaml
   noenv:<component>:<VAR>         ... does not set VAR
   secretenv:<component>:<VAR>=<secret>/<key>   ... takes VAR from that Secret key
   mount:<component>=<path>        the main container mounts a volume at path, read-only
+  nomount:<component>=<path>      ... does not mount path
   containers:<component>=<a,b>    the workload's containers, by name and in order
   initcontainers:<component>=<a,b>  ... its init containers
   sa:<component>=<name>           the workload runs as that ServiceAccount
@@ -83,6 +84,10 @@ def main(argv):
             mounts = [m for m in main_container(comp).get("volumeMounts") or [] if m.get("mountPath") == path]
             if not mounts or not mounts[0].get("readOnly"):
                 errors.append(f"{comp} has no read-only mount at {path!r}")
+        elif kind == "nomount":
+            comp, _, path = rest.partition("=")
+            if any(m.get("mountPath") == path for m in main_container(comp).get("volumeMounts") or []):
+                errors.append(f"{comp} mounts {path!r}")
         elif kind == "config":
             comp, _, want = rest.partition("~")
             want = want.replace("%20", " ")

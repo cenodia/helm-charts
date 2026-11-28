@@ -364,6 +364,16 @@ externalDatabase:
 # ---------------------------------------------------------------------------
 # Redis (optional; shared limits across replicas)
 # ---------------------------------------------------------------------------
+# -- An external Redis is set through REDIS_URL in `gateway.extraEnv`; this block only adds the
+# CA for a `rediss://` server whose certificate a private CA signed (GCP Memorystore).
+externalRedis:
+  sslRootCert:
+    # -- Existing Secret with the CA bundle (PEM), mounted read-only at /etc/cenodia/redis-ca and
+    # passed as REDIS_SSL_ROOT_CERT (cenodia 1.18 and later). It is added to the system roots, so
+    # a public CA needs none. Needs a `rediss://` URL; the chart refuses it with a `redis://` URL it
+    # can see (a URL from a Secret cannot be checked).
+    existingSecret: ""
+    key: ca.crt
 redis:
   # -- Run a small cache-only Valkey (a Redis-compatible server, BSD licensed) with a
   # generated password, and set REDIS_URL. An external Redis: leave this off and set
