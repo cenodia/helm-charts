@@ -223,7 +223,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `host` | `cenodia.localhost` | Public host of the dashboard and the API; the domain of your license. `localhost` or `*.localhost` is local mode. |
 | `publicUrl` | `""` | Full origin override (default `https://<host>`, in local mode `http://<host>:<local.port>`). When set, the Ingress, the HTTPRoute, CORS and the realm use its host. The same holds for `keycloak.publicUrl`. |
 | `local.port` | `8080` | The browser's port in local mode. |
-| `local.edge.enabled`, `local.edge.image.*` | `true`, Caddy `2.10.2-alpine` by digest | The edge proxy of local mode. |
+| `local.edge.enabled`, `local.edge.image.*` | `true`, Caddy `2.11.9-alpine` by digest | The edge proxy of local mode. |
 | `resourcesPreset` | `auto` | `small` in local mode, `standard` on a real host; a component's own `resources` win. |
 | `image.registry` | `europe-west3-docker.pkg.dev/cenodia/cenodia` | Registry prefix of both images; override for a mirror. |
 | `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`) | Image tags. |

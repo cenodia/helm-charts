@@ -154,7 +154,7 @@ expect_success "mirror registry without pull secret" \
 # Local mode: a localhost or *.localhost host (the default cenodia.localhost) runs on one http
 # origin behind the bundled edge proxy, with ENVIRONMENT=dev and Keycloak on the same origin.
 origin=http://cenodia.localhost:8080
-caddy=docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+caddy=docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 expect_render "local mode defaults (the one command)" "env:gateway:ENVIRONMENT=dev env:gateway:CORS_ORIGIN=$origin \
   env:gateway:GATEWAY_BASE_URL=$origin/v1 env:gateway:OIDC_ISSUER=$origin/realms/cenodia \
   env:dashboard:NEXT_PUBLIC_API_URL=$origin env:dashboard:NEXT_PUBLIC_OIDC_ISSUER=$origin/realms/cenodia \
