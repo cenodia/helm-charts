@@ -231,6 +231,14 @@ if [[ -z "$block" || "$block" != "$(grep -v '^#' "$chart/ci/production-values.ya
   failed=1
 fi
 
+# Namespace-scoped installers (a RoleBinding to admin or edit) cannot read cluster-scoped objects, and Helm
+# aborts on a forbidden lookup: every lookup must name the release namespace.
+echo "== no cluster-scoped lookup"
+if grep -nE 'lookup "[^"]*" "[^"]*" ""' "$chart"/templates/*; then
+  echo "   a lookup with an empty namespace breaks namespace-scoped installs" >&2
+  failed=1
+fi
+
 # The Claude skill: a real Agent Skill (frontmatter name and description), reachable for Claude Code
 # through .claude/skills, and every README section or file it (or a README) links to exists.
 echo "== the Claude skill and the Markdown links"

@@ -390,8 +390,15 @@ CORS_ORIGIN must be https in a production gateway.
 {{- if and (not $pullSecrets) (hasPrefix "europe-west3-docker.pkg.dev/cenodia/" .Values.image.registry) -}}
 {{- fail "No image pull secret is configured, but the images in image.registry are private. Pass the registry credential from the AI Hub with --set-file imageCredentials.dockerconfigjson=cenodia-pull.json, name an existing pull Secret in imagePullSecrets, or point image.registry at a mirror (see the README, \"Registry credentials\")." -}}
 {{- end -}}
-{{/* Only against a live cluster (lookup is empty in helm template): the named Secrets must exist. A Secret the chart creates itself from dockerconfigjson does not exist yet on the first install. */}}
-{{- if lookup "v1" "Namespace" "" "" -}}
+{{/*
+Only against a live cluster (lookup is empty in helm template): the named Secrets must exist. A Secret the
+chart creates itself from dockerconfigjson does not exist yet on the first install.
+The live-cluster probe is namespaced on purpose: kube-root-ca.crt exists in every namespace, and a
+namespace-scoped installer (a RoleBinding to admin or edit, multi-tenant clusters, OpenShift projects) may
+read it, while a cluster-wide Namespace lookup is forbidden for them and Helm aborts on that error. In a
+namespace that --create-namespace creates during this install the probe is empty and the check skips.
+*/}}
+{{- if lookup "v1" "ConfigMap" .Release.Namespace "kube-root-ca.crt" -}}
 {{- range $pullSecrets -}}
 {{- $chartCreates := and $.Values.imageCredentials.dockerconfigjson (eq .name $.Values.imageCredentials.name) -}}
 {{- if and (not $chartCreates) (not (lookup "v1" "Secret" $.Release.Namespace .name)) -}}
