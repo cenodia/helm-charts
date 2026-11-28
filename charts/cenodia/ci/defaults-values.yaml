@@ -1,0 +1,5 @@
+# The chart defaults plus the two names every install must set (the chart refuses the
+# example.com placeholders).
+host: cenodia.test
+keycloak:
+  host: auth.cenodia.test

@@ -1,4 +1,5 @@
 # Keycloak off, an external OpenID Connect provider.
+host: cenodia.test
 keycloak:
   enabled: false
 oidc:

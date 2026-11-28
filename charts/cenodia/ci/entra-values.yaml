@@ -1,4 +1,5 @@
 # Keycloak off, Microsoft Entra ID.
+host: cenodia.test
 keycloak:
   enabled: false
 entra:

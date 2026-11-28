@@ -209,4 +209,26 @@ Usage: include "cenodia.guardGenerated" (dict "root" . "existing" $existing "nam
 {{- fail "No database is configured: postgresql.enabled is false, externalDatabase.host is empty and DB_BACKEND is not set in gateway.env or gateway.extraEnv. The gateway would fall back to Cosmos DB and exit. Enable postgresql, set externalDatabase.*, or set DB_BACKEND (mongodb, cosmos) with its variables." -}}
 {{- end -}}
 {{- end -}}
+{{/* The license is bound to the host, so a placeholder host can never work. Use the effective hosts (publicUrl wins over host), as the Ingress does. */}}
+{{- $hosts := list (include "cenodia.publicHost" .) -}}
+{{- if .Values.keycloak.enabled }}{{ $hosts = append $hosts (include "cenodia.keycloakHost" .) }}{{ end -}}
+{{- range $hosts -}}
+{{- if or (eq . "example.com") (hasSuffix ".example.com" .) -}}
+{{- fail (printf "The effective host is still example.com (%s). Set host (or publicUrl) and, with Keycloak, keycloak.host (or keycloak.publicUrl) to your real host names. The license is bound to the host." .) -}}
+{{- end -}}
+{{- end -}}
+{{/* The images are private: without a pull secret every pod ends in ImagePullBackOff. */}}
+{{- $pullSecrets := (include "cenodia.imagePullSecrets" . | fromYaml).imagePullSecrets | default list -}}
+{{- if and (not $pullSecrets) (hasPrefix "europe-west3-docker.pkg.dev/cenodia/" .Values.image.registry) -}}
+{{- fail "No image pull secret is configured, but the images in image.registry are private. Create the pull secret from your registry key and name it in imagePullSecrets, set registry.pullSecret.dockerconfigjson, or point image.registry at a mirror (see the README, \"Getting the registry pull secret\")." -}}
+{{- end -}}
+{{/* Only against a live cluster (lookup is empty in helm template): the named Secrets must exist. A Secret the chart creates itself from dockerconfigjson does not exist yet on the first install. */}}
+{{- if lookup "v1" "Namespace" "" "" -}}
+{{- range $pullSecrets -}}
+{{- $chartCreates := and $.Values.registry.pullSecret.dockerconfigjson (eq .name $.Values.registry.pullSecret.name) -}}
+{{- if and (not $chartCreates) (not (lookup "v1" "Secret" $.Release.Namespace .name)) -}}
+{{- fail (printf "The image pull secret %q does not exist in namespace %q. Create it first (see the README, \"Getting the registry pull secret\"); the pods would end in ImagePullBackOff." .name $.Release.Namespace) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}

@@ -1,4 +1,5 @@
 # A complete DATABASE_URL from an existing Secret.
+host: cenodia.test
 keycloak:
   enabled: false
 postgresql:

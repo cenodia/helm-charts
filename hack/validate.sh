@@ -22,7 +22,7 @@ schemas=(
 
 # name:values-file ("-" renders the defaults)
 combos=(
-  "defaults:-"
+  "defaults:ci/defaults-values.yaml"
   "external-db:ci/external-db-values.yaml"
   "external-db-url:ci/external-db-url-values.yaml"
   "external-db-password:ci/external-db-password-values.yaml"
@@ -38,7 +38,7 @@ combos=(
   "smoke:ci/smoke-values.yaml"
 )
 
-helm lint "$chart"
+helm lint "$chart" -f "$chart/ci/defaults-values.yaml"
 
 failed=0
 for combo in "${combos[@]}"; do
@@ -65,7 +65,9 @@ for combo in "${combos[@]}"; do
   fi
 done
 
-# Guards that must refuse a render.
+# Guards that must refuse a render. Every case starts from defaults-values.yaml (a real host), so
+# the example-host guard cannot mask or stand in for the guard under test.
+defaults="$chart/ci/defaults-values.yaml"
 # expect_failure DESCRIPTION PATTERN ARGS...: the render must fail AND say PATTERN, so a guard
 # test cannot pass because of an unrelated error.
 expect_failure() {
@@ -92,21 +94,34 @@ expect_success() {
 }
 
 # `lookup` cannot work under Argo CD: generating secrets there would change them on every sync.
-expect_failure "generated secrets under Argo CD" "looks like an Argo CD render" --api-versions argoproj.io/v1alpha1
+expect_failure "generated secrets under Argo CD" "looks like an Argo CD render" -f "$defaults" --api-versions argoproj.io/v1alpha1
 expect_success "generated secrets under Argo CD with secrets.allowGenerated" \
-  --api-versions argoproj.io/v1alpha1 --set secrets.allowGenerated=true
+  -f "$defaults" --api-versions argoproj.io/v1alpha1 --set secrets.allowGenerated=true
 expect_success "existing secrets under Argo CD" \
   --api-versions argoproj.io/v1alpha1 -f "$chart/ci/existing-secrets-values.yaml"
 # An upgrade that cannot find the generated Secret must not draw new keys.
-expect_failure "an upgrade that cannot find the generated secrets" "on an upgrade" --is-upgrade
+expect_failure "an upgrade that cannot find the generated secrets" "on an upgrade" -f "$defaults" --is-upgrade
 expect_success "an upgrade with existing secrets" --is-upgrade -f "$chart/ci/existing-secrets-values.yaml"
 # No database configured: the gateway would fall back to Cosmos DB and exit.
-expect_failure "no database" "No database is configured" --set postgresql.enabled=false --set keycloak.enabled=false
+expect_failure "no database" "No database is configured" -f "$defaults" --set postgresql.enabled=false --set keycloak.enabled=false
 expect_failure "external Keycloak database without a password" "keycloak.database.password" \
-  --set postgresql.enabled=false --set externalDatabase.host=db --set keycloak.database.host=db
-expect_failure "HTTPRoute without parentRefs" "httpRoute.parentRefs is required" --set httpRoute.enabled=true
-expect_failure "unknown top-level value (schema)" "gatewway" --set gatewway.replicaCount=2
-expect_failure "unknown value in a strict section (schema)" "allowGenerate" --set secrets.allowGenerate=true
-expect_failure "lower-case role group (schema)" "roleGroups" --set roleGroups.admin=/admins
+  -f "$defaults" --set postgresql.enabled=false --set externalDatabase.host=db --set keycloak.database.host=db
+expect_failure "HTTPRoute without parentRefs" "httpRoute.parentRefs is required" -f "$defaults" --set httpRoute.enabled=true
+expect_failure "unknown top-level value (schema)" "gatewway" -f "$defaults" --set gatewway.replicaCount=2
+expect_failure "unknown value in a strict section (schema)" "allowGenerate" -f "$defaults" --set secrets.allowGenerate=true
+expect_failure "lower-case role group (schema)" "roleGroups" -f "$defaults" --set roleGroups.admin=/admins
+
+# Guards that fail early: the example host and a missing image pull secret. defaults-values.yaml
+# sets a real host and keycloak.host, so each case below isolates one guard.
+expect_failure "host still example.com" "The effective host is still example.com"
+expect_failure "publicUrl on example.com" "The effective host is still example.com" \
+  -f "$defaults" --set publicUrl=https://x.example.com
+expect_failure "keycloak.host on example.com" "The effective host is still example.com" \
+  -f "$defaults" --set keycloak.host=keycloak.example.com
+expect_failure "no pull secret" "No image pull secret is configured" -f "$defaults" --set 'imagePullSecrets=null'
+expect_success "pull secret via dockerconfigjson" \
+  -f "$defaults" --set 'imagePullSecrets=null' --set registry.pullSecret.dockerconfigjson=e30=
+expect_success "mirror registry without pull secret" \
+  -f "$defaults" --set 'imagePullSecrets=null' --set image.registry=mirror.test/cenodia
 
 exit "$failed"

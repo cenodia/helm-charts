@@ -14,11 +14,6 @@ No Ingress or HTTPRoute is enabled. Reach the services from your machine with:
 or enable `ingress` or `httpRoute` (see the README). Sign-in only works on the public
 address you configured (`host` / `publicUrl`).
 {{- end }}
-{{- if or (hasSuffix "example.com" (include "cenodia.publicHost" .)) (and .Values.keycloak.enabled (hasSuffix "example.com" (include "cenodia.keycloakHost" .))) }}
-
-WARNING: `host` or `keycloak.host` still ends in example.com. Set both to your real
-host names (or `publicUrl` / `keycloak.publicUrl`) and upgrade.
-{{- end }}
 {{- if .Values.keycloak.enabled }}
 
 Keycloak

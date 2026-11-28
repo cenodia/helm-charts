@@ -1,5 +1,7 @@
 # No initial Keycloak user, and the admin console published.
+host: cenodia.test
 keycloak:
+  host: auth.cenodia.test
   initialUser:
     enabled: false
   exposeAdminConsole: true

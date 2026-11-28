@@ -1,4 +1,7 @@
 # Redis on, two gateway replicas, a PDB and an HPA.
+host: cenodia.test
+keycloak:
+  host: auth.cenodia.test
 redis:
   enabled: true
 gateway:
