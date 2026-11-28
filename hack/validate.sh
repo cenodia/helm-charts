@@ -313,6 +313,19 @@ if grep -nE 'lookup "[^"]*" "[^"]*" ""' "$chart"/templates/*; then
   failed=1
 fi
 
+# Workflows: actions/checkout must not leave the job's token in .git/config.
+echo "== workflows: checkout keeps no token"
+python3 - .github/workflows/*.yml <<'PY' || failed=1
+import sys
+import yaml
+bad = [f"{f}: job {job}" for f in sys.argv[1:] for job, spec in yaml.safe_load(open(f))["jobs"].items()
+       for step in spec.get("steps", []) if str(step.get("uses", "")).startswith("actions/checkout@")
+       and (step.get("with") or {}).get("persist-credentials") is not False]
+for b in bad:
+    print("   checkout without persist-credentials: false:", b, file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+
 # The Claude skill: a real Agent Skill (frontmatter name and description), reachable for Claude Code
 # through .claude/skills, and every README section or file it (or a README) links to exists.
 echo "== the Claude skill and the Markdown links"
