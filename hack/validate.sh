@@ -39,7 +39,7 @@ combos=(
   "redis-hpa-pdb-networkpolicy:$chart/ci/redis-values.yaml"
   "ingress:$chart/ci/ingress-values.yaml"
   "httproute:$chart/ci/httproute-values.yaml"
-  "quickstart:$chart/ci/quickstart-values.yaml"
+  "production:$chart/ci/production-values.yaml"
 )
 for example in examples/*-values.yaml; do
   combos+=("example-$(basename "$example" -values.yaml):$example")
@@ -206,5 +206,29 @@ expect_failure "Keycloak verify-ca without a CA reference" "keycloak.database.ss
 expect_failure "sslMode with a DATABASE_URL from a Secret" "put sslmode into that URL" \
   -f "$chart/ci/external-db-url-values.yaml" --set externalDatabase.sslMode=require
 expect_failure "unknown sslMode (schema)" "sslMode" -f "$real" --set externalDatabase.sslMode=bogus
+
+# The README cannot drift: its one command is exactly this and renders (local mode, the chart
+# creates the pull Secret), and its production values block equals ci/production-values.yaml
+# (rendered above as the "production" combination).
+readme="$(cat README.md)"
+one_command='helm install cenodia oci://ghcr.io/cenodia/charts/cenodia \
+  --set-file imageCredentials.dockerconfigjson=cenodia-pull.json'
+echo "== README: the one command"
+if [[ "$readme" != *"$one_command"* ]]; then
+  echo "   README.md does not contain the one command of hack/validate.sh" >&2
+  failed=1
+fi
+expect_render "the README's one command" "env:gateway:ENVIRONMENT=dev has:Secret:registry has:Deployment:edge \
+  noenv:gateway:LICENSE_KEY" --set-file imageCredentials.dockerconfigjson=hack/testdata/cenodia-pull.json
+expect_render "the README's one command with a license key" \
+  "secretenv:gateway:LICENSE_KEY=release-cenodia-license/LICENSE_KEY" \
+  --set-file imageCredentials.dockerconfigjson=hack/testdata/cenodia-pull.json --set license.key=lk_test
+echo "== README: the production values block"
+block="$(awk '/<!-- rendered in CI: charts\/cenodia\/ci\/production-values.yaml -->/ {f=1; next}
+  f && /^```yaml/ {g=1; next} g && /^```/ {exit} g' README.md)"
+if [[ -z "$block" || "$block" != "$(grep -v '^#' "$chart/ci/production-values.yaml")" ]]; then
+  echo "   the README's production values block differs from ci/production-values.yaml" >&2
+  failed=1
+fi
 
 exit "$failed"
