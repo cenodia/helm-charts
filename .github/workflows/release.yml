@@ -1,13 +1,10 @@
 name: release
 
-# Publishes the chart to the cenodia Artifact Registry as an OCI artifact when a tag
-# chart-v<version> is pushed. The tag must equal `version` in charts/cenodia/Chart.yaml and
-# an existing version is never overwritten. The publish is skipped while the repository
-# variable CENODIA_REGISTRY is unset. Repository variables (no secrets):
-#   CENODIA_REGISTRY            europe-west3-docker.pkg.dev/<project>/cenodia
-#   CENODIA_GCP_PROJECT_NUMBER, CENODIA_GCP_WIF_POOL, CENODIA_GCP_WIF_PROVIDER,
-#   CENODIA_GCP_SERVICE_ACCOUNT
-# The chart lands at oci://${CENODIA_REGISTRY}/charts/cenodia.
+# Publishes the chart to the GitHub Container Registry as an OCI artifact when a tag
+# chart-v<version> is pushed: oci://ghcr.io/<owner>/charts/cenodia (for this repository
+# oci://ghcr.io/cenodia/charts/cenodia). The tag must equal `version` in
+# charts/cenodia/Chart.yaml, and a published version is never overwritten. Only the
+# workflow's own GITHUB_TOKEN is used; no other secret or variable.
 
 on:
   push:
@@ -16,28 +13,16 @@ on:
 permissions:
   contents: read
 
+# Two tags pushed at once publish one after the other, never in parallel.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 env:
   HELM_VERSION: v3.18.4
   KUBECONFORM_VERSION: v0.8.0
 
 jobs:
-  gate:
-    name: publish gate
-    runs-on: ubuntu-latest
-    outputs:
-      enabled: ${{ steps.check.outputs.enabled }}
-    steps:
-      - id: check
-        env:
-          REGISTRY: ${{ vars.CENODIA_REGISTRY }}
-        run: |
-          if [ -n "${REGISTRY}" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::CENODIA_REGISTRY is not set: the chart is validated but not published."
-          fi
-
   validate:
     name: validate the chart
     runs-on: ubuntu-latest
@@ -73,12 +58,11 @@ jobs:
 
   publish:
     name: publish the chart
-    needs: [gate, validate]
-    if: needs.gate.outputs.enabled == 'true'
+    needs: validate
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # GCP Workload Identity Federation (OIDC)
+      packages: write # push to ghcr.io with GITHUB_TOKEN
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -88,40 +72,34 @@ jobs:
 
       - name: Tag matches the chart version
         id: version
-        run: echo "version=$(hack/check-chart-tag.sh)" >> "$GITHUB_OUTPUT"
-
-      - name: Authenticate to Google Cloud
-        id: auth
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: >-
-            projects/${{ vars.CENODIA_GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ vars.CENODIA_GCP_WIF_POOL }}/providers/${{ vars.CENODIA_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.CENODIA_GCP_SERVICE_ACCOUNT }}
-          token_format: access_token
-
-      - name: Log in to the registry
-        env:
-          REGISTRY: ${{ vars.CENODIA_REGISTRY }}
-          TOKEN: ${{ steps.auth.outputs.access_token }}
         run: |
-          host="${REGISTRY%%/*}"
-          printf '%s' "${TOKEN}" | helm registry login "${host}" --username oauth2accesstoken --password-stdin
+          set -euo pipefail
+          echo "version=$(hack/check-chart-tag.sh)" >> "$GITHUB_OUTPUT"
+          # OCI repository names are lower case.
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
 
+      # 404 is the only answer that lets the publish go on; a refused token or a network
+      # error stops it, so an auth problem can never pass as "not published yet".
       - name: Refuse to overwrite a published version
         env:
-          REGISTRY: ${{ vars.CENODIA_REGISTRY }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_SCOPE: pull,push
+          OWNER: ${{ steps.version.outputs.owner }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if helm pull "oci://${REGISTRY}/charts/cenodia" --version "${VERSION}" --destination "$(mktemp -d)" >/dev/null 2>&1; then
-            echo "::error::chart cenodia ${VERSION} is already published; bump the version in Chart.yaml and tag again."
-            exit 1
-          fi
+        run: hack/check-chart-unpublished.sh ghcr.io "${OWNER}/charts/cenodia" "${VERSION}"
+
+      - name: Log in to ghcr.io
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "${TOKEN}" | helm registry login ghcr.io --username "${ACTOR}" --password-stdin
 
       - name: Package and push
         env:
-          REGISTRY: ${{ vars.CENODIA_REGISTRY }}
+          OWNER: ${{ steps.version.outputs.owner }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           helm package charts/cenodia --destination "${RUNNER_TEMP}/pkg"
-          helm push "${RUNNER_TEMP}/pkg/cenodia-${VERSION}.tgz" "oci://${REGISTRY}/charts"
+          helm push "${RUNNER_TEMP}/pkg/cenodia-${VERSION}.tgz" "oci://ghcr.io/${OWNER}/charts"
