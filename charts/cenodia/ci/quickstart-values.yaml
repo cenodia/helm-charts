@@ -1,0 +1,11 @@
+# The values.yaml of the README quick start, verbatim. CI renders it so the README cannot rot.
+host: cenodia.example.org
+keycloak:
+  host: login.example.org
+license:
+  existingSecret: cenodia-license
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt

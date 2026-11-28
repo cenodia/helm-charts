@@ -36,6 +36,8 @@ combos=(
   "ingress:ci/ingress-values.yaml"
   "httproute:ci/httproute-values.yaml"
   "smoke:ci/smoke-values.yaml"
+  "eval:ci/eval-values.yaml"
+  "quickstart:ci/quickstart-values.yaml"
 )
 
 helm lint "$chart" -f "$chart/ci/defaults-values.yaml"

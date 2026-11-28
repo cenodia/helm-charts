@@ -9,10 +9,13 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - [Prerequisites](#prerequisites)
 - [Quick start](#quick-start)
 - [Getting the registry pull secret](#getting-the-registry-pull-secret)
+- [License and host](#license-and-host)
+- [Evaluate on your machine](#evaluate-on-your-machine)
 - [How the pieces fit together](#how-the-pieces-fit-together)
 - [Values reference](#values-reference)
 - [Database](#database)
 - [Sign-in: bundled Keycloak, your own OIDC, Microsoft Entra](#sign-in)
+- [The first administrator](#the-first-administrator)
 - [Redis](#redis)
 - [Exposing cenodia](#exposing-cenodia)
 - [Secrets and backups](#secrets-and-backups)
@@ -22,34 +25,53 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 
 ## Prerequisites
 
-- Kubernetes 1.27 or newer, and Helm 3 (tested with 3.18) or Helm 4.
-- A cenodia **license** (the `lk_...` key) and the **registry pull credential** for the private images. Both come from the AI Hub, see [Getting the registry pull secret](#getting-the-registry-pull-secret).
-- An ingress controller or a Gateway API implementation, and two DNS names pointing at it: one for cenodia (`host`) and one for Keycloak (`keycloak.host`). cert-manager is optional but recommended for TLS.
+- Kubernetes 1.27 or newer, and Helm 3 (tested with 3.18) or Helm 4. Both support installing a chart from an OCI registry.
+- A cenodia **license** (the `lk_...` key) and the **registry pull credential** for the private images and the chart. A free license (up to 3 users) gets both. They come from the AI Hub, see [Getting the registry pull secret](#getting-the-registry-pull-secret).
+- The **domain your license is bound to**. `host` (or `publicUrl`) must equal it, see [License and host](#license-and-host).
+- An ingress controller or a Gateway API implementation, and two DNS names pointing at it: one for cenodia (`host`) and one for Keycloak (`keycloak.host`). cert-manager is optional but recommended for TLS. For an evaluation on your machine without DNS, see [Evaluate on your machine](#evaluate-on-your-machine).
 - A default StorageClass, or `postgresql.persistence.storageClass`, when you use the bundled PostgreSQL.
 - Outbound access from the cluster to the LLM providers you want to use.
 
 ## Quick start
 
+The chart is published as an OCI artifact in the same private registry as the images. You pull it with the registry credential from [Getting the registry pull secret](#getting-the-registry-pull-secret) (the `key.json` download; if the portal gave you only the Secret file, request `key.json` as well), so no repository clone is needed.
+
 ```bash
-git clone https://github.com/cenodia/helm-charts.git
-cd helm-charts
-
+# 1. The namespace and the registry pull secret (see the next section).
 kubectl create namespace cenodia
-
-# 1. The registry pull secret (see the next section).
 kubectl apply -n cenodia -f cenodia-pull-secret.yaml
 
-# 2. Install. Both host names must resolve to your ingress.
-helm install cenodia charts/cenodia -n cenodia \
-  --set host=cenodia.example.org \
-  --set keycloak.host=login.example.org \
-  --set license.key=lk_... \
-  --set ingress.enabled=true \
-  --set ingress.className=nginx \
-  --set 'ingress.annotations.cert-manager\.io/cluster-issuer=letsencrypt'
+# 2. Your license key, as a Secret (key LICENSE_KEY).
+kubectl create secret generic cenodia-license -n cenodia --from-literal=LICENSE_KEY=lk_...
+
+# 3. Log in to the registry that holds the chart.
+helm registry login europe-west3-docker.pkg.dev --username _json_key --password-stdin < key.json
 ```
 
-Prefer `license.existingSecret` (a Secret with the key `LICENSE_KEY`) over `--set license.key`, which stores the key in the Helm release history. The notes printed by `helm install` show the URLs and the commands that read the generated passwords. In short:
+Write `values.yaml`. Both host names must resolve to your ingress, and `host` must be the domain of your license.
+
+```yaml
+host: cenodia.example.org
+keycloak:
+  host: login.example.org
+license:
+  existingSecret: cenodia-license
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+```
+
+```bash
+# 4. Install.
+helm install cenodia oci://europe-west3-docker.pkg.dev/cenodia/cenodia/charts/cenodia \
+  --version 0.2.0 -n cenodia -f values.yaml
+```
+
+The chart refuses to render while `host` or `keycloak.host` is still `example.com`, and while no image pull secret is configured. Both are mistakes that would otherwise show up as a locked dashboard or as pods in `ImagePullBackOff`.
+
+`--set license.key=lk_...` also works, but it stores the key in the Helm release history; prefer `license.existingSecret` (a Secret with the key `LICENSE_KEY`) as above. The notes printed by `helm install` show the URLs and the commands that read the generated passwords. In short:
 
 ```bash
 # Sign in to the dashboard as user "owner" with this password
@@ -66,7 +88,7 @@ Resource names are `<release>-cenodia-<component>`; when the release name alread
 
 Without a valid license the dashboard and the admin API answer `403 license_locked`; AI traffic is never refused. Set `license.key` (or `license.existingSecret`), or enter the key on the lock screen after signing in.
 
-For an evaluation without TLS or DNS, `ci/smoke-values.yaml` shows the values for a plain http install reached through `kubectl port-forward` (`gateway.environment=dev`, `publicUrl=http://localhost:8080`).
+The dashboard is also locked when the license is bound to another domain, see [License and host](#license-and-host). For an evaluation without TLS or public DNS, see [Evaluate on your machine](#evaluate-on-your-machine).
 
 ## Getting the registry pull secret
 
@@ -131,6 +153,28 @@ The response is shown **exactly once**:
 
 **Air-gapped installs** mirror the images into their own registry and point the chart at it with `image.registry=registry.internal.example/cenodia` (the chart then pulls `<registry>/gateway:<tag>` and `<registry>/dashboard:<tag>`), plus the matching `imagePullSecrets` if that registry needs them. Air-gapped licenses can use `LICENSE_FILE` (mount the file with `gateway.extraVolumes`, `gateway.extraVolumeMounts` and set `LICENSE_FILE` in `gateway.env`).
 
+## License and host
+
+The license is bound to one or more domains, and the gateway checks the host of its public address against them. `host` (or, when set, `publicUrl`) must equal a licensed domain exactly. A wildcard (`*.ai.example.org`) matches only if the license was issued with it, and then only one label in front. On any other host, including an IP address, `localhost` or a name with a port, the dashboard and the admin API stay locked (`403 license_locked`). An install that was never licensed also answers `403 license_required` on the AI routes (gateway 1.18 and later); an install that was licensed before keeps serving AI traffic.
+
+Check the host in effect with `helm get notes cenodia -n cenodia` (the line "Dashboard and API") and compare it with the domain on your license in the portal. After a change, run `helm upgrade` and use the check on the dashboard's license page.
+
+## Evaluate on your machine
+
+To try cenodia without a public domain, license a domain you control, for example `eval.example.org`, map it to your machine, and run it on a local cluster. Do not use `localhost`: a license cannot be bound to it.
+
+1. Start a local cluster that publishes port 80 of your machine to an ingress controller (kind with an `extraPortMappings` entry for port 80 and ingress-nginx, or minikube with the ingress addon and `minikube tunnel`).
+2. Map both names to your machine in `/etc/hosts`:
+
+   ```
+   127.0.0.1  eval.example.org auth.eval.example.org
+   ```
+
+3. Copy [`charts/cenodia/ci/eval-values.yaml`](charts/cenodia/ci/eval-values.yaml), replace `eval.cenodia.test` with your licensed name (and `auth.eval.cenodia.test` with the matching Keycloak name), and install as in the quick start with `-f eval-values.yaml`.
+4. Open `http://eval.example.org`.
+
+`gateway.environment: dev` only lifts the https requirements of a production gateway; people still sign in through Keycloak. Evaluation installs carry no TLS: never use this for real data.
+
 ## How the pieces fit together
 
 ```
@@ -158,7 +202,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | Key | Default | Meaning |
 |---|---|---|
 | `host` | `cenodia.example.com` | Public host of the dashboard and the API. **Set this.** |
-| `publicUrl` | `""` | Full origin override (default `https://<host>`), for example `http://localhost:8080` for a local evaluation. When set it wins: the Ingress, the HTTPRoute, CORS and the realm all use its host. The same holds for `keycloak.publicUrl`. |
+| `publicUrl` | `""` | Full origin override (default `https://<host>`), for example `http://eval.example.org` for a local evaluation (see [Evaluate on your machine](#evaluate-on-your-machine); a license cannot be bound to `localhost`). When set it wins: the Ingress, the HTTPRoute, CORS and the realm all use its host. The same holds for `keycloak.publicUrl`. |
 | `image.registry` | `europe-west3-docker.pkg.dev/cenodia/cenodia` | Registry prefix of both images; override for a mirror. |
 | `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`, so `v1.17.2`) | Image tags. |
 | `imagePullSecrets` | `[{name: cenodia-pull}]` | Pull secrets. |
@@ -214,7 +258,7 @@ keycloak:
     existingSecret: cenodia-keycloak-db
 ```
 
-The gateway's PostgreSQL client does not use TLS in this release, so the database must accept plain connections from the cluster network. Use a password without URL-special characters, or pass the whole URL with `existingSecretUrlKey`. The gateway runs its schema migrations itself at start-up. If `postgresql.enabled` is false and neither `externalDatabase` nor `DB_BACKEND` is set, the chart stops with an error: the gateway would otherwise fall back to Cosmos DB and exit.
+TLS to the database: see the Postgres TLS values (added with gateway 1.18). Until then the database must accept plain connections from the cluster network. Use a password without URL-special characters, or pass the whole URL with `existingSecretUrlKey`. The gateway runs its schema migrations itself at start-up. If `postgresql.enabled` is false and neither `externalDatabase` nor `DB_BACKEND` is set, the chart stops with an error: the gateway would otherwise fall back to Cosmos DB and exit.
 
 **MongoDB or Cosmos DB.** The chart does not template them. Turn the bundled database off and set the gateway's own variables:
 
@@ -283,6 +327,34 @@ roleGroups:
 ```
 
 Register `https://<host>/auth/callback` as a single-page-application redirect URI of the dashboard app. The gateway reference (`docs/oidc.md`, `docs/deployment.md`) covers the Entra specifics, including the MCP login.
+
+## The first administrator
+
+Your first person must become **Owner**, otherwise nobody can open the license page or the admin area.
+
+- **Bundled Keycloak:** the user `owner` (`keycloak.initialUser`) is in the group `/cenodia-owners` and is the easy path, see the commands in the quick start.
+- **Your own OIDC provider or Microsoft Entra:** map at least one group to `OWNER` in `roleGroups` **before the first sign-in**, and put yourself in it. A person who signs in first with no mapped group becomes a Member.
+
+  ```yaml
+  roleGroups:
+    OWNER: /cenodia-owners           # OIDC: the token's group value; Entra: the group's object id
+  ```
+
+- **Break-glass administrator key.** If nobody can sign in, an admin API key lets you reach the admin API, for example to enter the license. Keep it in a Secret that you create, and reference it; never put the value in your values:
+
+  ```bash
+  kubectl create secret generic cenodia-breakglass -n cenodia \
+    --from-literal=GATEWAY_ADMIN_API_KEY="$(openssl rand -hex 32)"
+  ```
+
+  ```yaml
+  gateway:
+    extraEnv:
+      - name: GATEWAY_ADMIN_API_KEY
+        valueFrom: {secretKeyRef: {name: cenodia-breakglass, key: GATEWAY_ADMIN_API_KEY}}
+  ```
+
+  Remove the variable and delete the Secret after use, and rotate it if it was ever shown.
 
 ## Redis
 
@@ -430,7 +502,19 @@ helm upgrade cenodia charts/cenodia -n cenodia -f my-values.yaml
 - Service account tokens are not mounted.
 - Memory limits equal memory requests; there is no CPU limit.
 - Secrets are generated in the cluster or referenced; no secret value is in the chart.
-- `networkPolicy.enabled` (on by default) restricts ingress: PostgreSQL accepts only the gateway and Keycloak, Redis only the gateway, and the gateway, the dashboard and Keycloak accept traffic on their ports from `networkPolicy.allowFrom` (default: any source, which includes load balancers that are not pods). To restrict it, list your ingress controller's `namespaceSelector` and, for an ALB in IP mode, AGIC or the GKE NEG health checks, their `ipBlock`. Egress is not restricted because the gateway must reach your LLM providers. A cluster whose CNI does not enforce NetworkPolicy ignores these objects.
+- `networkPolicy.enabled` (on by default) restricts ingress: PostgreSQL accepts only the gateway and Keycloak, Redis only the gateway, and the gateway, the dashboard and Keycloak accept traffic on their ports from `networkPolicy.allowFrom` (default: any source, which includes load balancers that are not pods). To restrict it, list your ingress controller's `namespaceSelector` and, for an ALB in IP mode, AGIC or the GKE NEG health checks, their `ipBlock` (the load balancer's source range, which is not a pod):
+
+  ```yaml
+  networkPolicy:
+    allowFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+      - ipBlock:
+          cidr: 10.0.0.0/16   # your load balancer or node range
+  ```
+
+  Egress is not restricted because the gateway must reach your LLM providers. A cluster whose CNI does not enforce NetworkPolicy ignores these objects.
 - The bundled Valkey (Redis protocol) requires a generated password, which is in `REDIS_URL`.
 - The bundled PostgreSQL is pinned to an exact patch version (`17.12-alpine`), and so are Valkey and Keycloak. Bump them deliberately.
 - Add `gateway.pdb.enabled` and, with more than one replica, `gateway.autoscaling.enabled` for production.
