@@ -83,6 +83,9 @@ ingress:
     alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=3600
 
 networkPolicy:
-  # The ALB in IP mode reaches the pods from its addresses in the VPC, not from pods.
+  # The ALB in IP mode reaches the pods from its own addresses in the subnets it runs in. List those
+  # subnets, not the whole VPC: with the Amazon VPC CNI every pod has a VPC address too, so a VPC-wide
+  # ipBlock would admit all pods.
   allowFrom:
-    - ipBlock: {cidr: 10.0.0.0/16}      # your VPC CIDR
+    - ipBlock: {cidr: 10.0.0.0/24}      # the ALB's public subnet in the first zone
+    - ipBlock: {cidr: 10.0.1.0/24}      # ... in the second zone
