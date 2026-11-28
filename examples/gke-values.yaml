@@ -10,7 +10,7 @@
 #              rediss://... (cenodia 1.18 and later). Memorystore signs its server certificate
 #              with a CA of its own per instance, so the gateway needs that CA:
 #              externalRedis.sslRootCert (below). Without it the TLS handshake fails and the
-#              gateway quietly falls back to limits per pod. Without encryption (redis://) the
+#              gateway logs a warning and falls back to limits per pod. Without encryption (redis://) the
 #              connection is plain inside your VPC and needs no CA.
 #   Sign-in    the bundled Keycloak on its own host, with its own database on the same instance.
 #

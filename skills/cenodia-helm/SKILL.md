@@ -24,14 +24,14 @@ The chart is in the repository [cenodia/helm-charts](https://github.com/cenodia/
 
 ## Enter the license
 
-- The license must be issued for the exact host (`cenodia.localhost` locally). The person enters it on the lock screen or puts it into a Secret: [The license](https://github.com/cenodia/helm-charts/blob/main/README.md#the-license).
+- The license must be issued for the exact host (`cenodia.localhost` locally; from 1.18 an online license may also name `localhost` or an IP address). The gateway reports its host to the Hub, which refuses others with `domain_mismatch`, and re-checks every 6 h. The person enters it on the lock screen or puts it into a Secret: [The license](https://github.com/cenodia/helm-charts/blob/main/README.md#the-license).
 - Nobody can sign in as Owner (own OIDC or Entra without `roleGroups.OWNER`): [The first administrator](https://github.com/cenodia/helm-charts/blob/main/README.md#the-first-administrator), including the break-glass key in a Secret (`gateway.adminApiKey.existingSecret`, sent as `Authorization: Bearer <key>`).
 
 ## Move to production
 
 1. Set a real `host` (the licensed domain). That alone switches to https, `ENVIRONMENT=prod`, Keycloak on its own `keycloak.host` and production resources.
 2. Start from the matching file: `examples/gke-values.yaml`, `eks-values.yaml`, `aks-values.yaml` or `stackit-values.yaml`. Its header lists what to create outside the chart (Secrets, load balancer, cloud identity); walk the person through that list.
-3. Replace one component at a time with the table and notes in [Swap a component](https://github.com/cenodia/helm-charts/blob/main/README.md#swap-a-component): database (with `sslMode` / `sslRootCert`, or a proxy sidecar in `extraInitContainers`), Redis (`REDIS_URL` from a Secret; with a private CA, as GCP Memorystore, also `externalRedis.sslRootCert.existingSecret`), sign-in (`oidc.*` or `entra.*` plus `roleGroups.OWNER` before the first sign-in), exposure (`ingress.*` or `httpRoute.*`, long timeouts, `networkPolicy.allowFrom` for load balancers that are not pods).
+3. Replace one component at a time with the table and notes in [Swap a component](https://github.com/cenodia/helm-charts/blob/main/README.md#swap-a-component): database (with `sslMode` / `sslRootCert`; every TLS mode verifies chain and host name, so a self-signed server needs `sslRootCert` even on `require`; or a proxy sidecar in `extraInitContainers`), Redis (`REDIS_URL` from a Secret; with a private CA, as GCP Memorystore, also `externalRedis.sslRootCert.existingSecret`, added to the system roots), sign-in (`oidc.*` or `entra.*` plus `roleGroups.OWNER` before the first sign-in), exposure (`ingress.*` or `httpRoute.*`, long timeouts, `networkPolicy.allowFrom` for load balancers that are not pods).
 4. Database and Redis TLS need cenodia 1.18 or later; check `appVersion` in `charts/cenodia/Chart.yaml` or the image tag.
 5. Render, install, then read `helm get notes <release>` and the gateway log line `Configuration loaded` (it shows the environment).
 
@@ -43,6 +43,7 @@ Start with [Troubleshooting](https://github.com/cenodia/helm-charts/blob/main/RE
 |---|---|
 | `ImagePullBackOff` | `kubectl describe pod -l app.kubernetes.io/instance=<release>` for the registry answer; `kubectl get secret <the name in imagePullSecrets or imageCredentials.name>`. A fetched credential rotates the old one; a suspended or expired license disables it. |
 | `403 license_locked` | `kubectl logs -l app.kubernetes.io/component=gateway \| grep -i license`; compare "Domain of this gateway" on the lock screen with the license's domains. |
+| `503 license_state_unavailable` (AI routes) | Pod never loaded the license state, 15 min after start (1.18+): check its database connection in the gateway log. |
 | `403 license_required` (AI routes) | Never licensed (cenodia 1.18+): enter a license. |
 | `403 waiting_for_seat` | Seats used up: an administrator activates the person once a seat is free. |
 | "Invalid parameter: redirect_uri" | Wrong host or port in the browser; locally forward exactly the port the notes print. The realm is imported once, so a later host change needs the client's URIs updated in Keycloak. |
