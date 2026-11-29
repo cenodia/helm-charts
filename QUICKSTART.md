@@ -90,6 +90,16 @@ kubectl --context kind-cenodia -n cenodia exec deploy/cenodia-gateway -c gateway
 
 For LM Studio: start its local server (port 1234), choose the provider type **LM Studio** and enter `http://192.168.65.254:1234/v1` as the endpoint. This was tested with LM Studio's API authentication switched off.
 
+**An MCP server or an HTTP API on your machine or in the cluster.** The gateway refuses a plain http or private address for MCP servers and for the API proxy unless the operator allows it. For a local try, allow it at the install or with an upgrade:
+
+```bash
+helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia \
+  --kube-context kind-cenodia -n cenodia --reuse-values \
+  --set gateway.env.GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM=true
+```
+
+After that an address such as `http://my-mcp.my-namespace.svc.cluster.local:8080/mcp` is accepted. Webhooks stay https only and are never delivered to a private address.
+
 ## 6. Send the first request
 
 Create an API key in the dashboard (**Access**, then **API keys**); it starts with `aig_`. Then call the gateway like the OpenAI API, with the model name the dashboard shows:
@@ -119,6 +129,7 @@ This removes the cluster with everything in it, including the database.
 | Pods stay in `ImagePullBackOff` | The registry credential is missing, rotated or disabled. Fetch it again in the AI Hub and repeat step 2. Every fetch replaces the previous credential. |
 | The dashboard shows the lock screen | No valid license, or the license was not issued for `cenodia.localhost`. Compare "Domain of this gateway" on the lock screen with your license. |
 | The provider test says "HTTP is not allowed for hostname" | Use the IP address in the endpoint, see step 5. |
+| An MCP server or API is refused with "upstream_url must use https://" | Set `gateway.env.GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM=true`, see step 5. |
 | The request answers `401 Invalid API key` | The call needs an `aig_` key from the dashboard. The break-glass admin key reaches the admin API only. |
 
 More: [Troubleshooting](README.md#troubleshooting) in the README.
