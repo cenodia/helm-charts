@@ -209,6 +209,13 @@ expect_failure "an initial user named like a demo account" "is also the name of 
   -f "$local" --set local.demoUsers.enabled=true --set keycloak.initialUser.username=Admin
 expect_render "an upper-case public host is not redirected to itself" "config:edge~@other_local_name%20host%20127.0.0.1" \
   -f "$local" --set publicUrl=http://LOCALHOST:8080
+# A group mapped to the Developer role is dropped by the gateway unless the role is switched on.
+expect_render "a Developer group switches the role on" \
+  "env:gateway:OIDC_ROLE_GROUP_DEVELOPER=/devs env:gateway:DEVELOPER_ROLE_ENABLED=true" \
+  -f "$local" --set roleGroups.DEVELOPER=/devs
+expect_render "no Developer group, no switch" "noenv:gateway:DEVELOPER_ROLE_ENABLED" -f "$local"
+expect_render "an explicit DEVELOPER_ROLE_ENABLED wins" "env:gateway:DEVELOPER_ROLE_ENABLED=false" \
+  -f "$local" --set roleGroups.DEVELOPER=/devs --set-string gateway.env.DEVELOPER_ROLE_ENABLED=false
 echo "== the notes name the demo accounts"
 if ! render_notes -f "$local" --set local.demoUsers.enabled=true | grep -qF "admin / adminpass"; then
   echo "   NOTES do not name the demo accounts" >&2

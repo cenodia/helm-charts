@@ -139,6 +139,7 @@ Your first person must become **Owner**, otherwise nobody can open the license p
 
 - **Bundled Keycloak:** the user `owner` (`keycloak.initialUser`) is in the group `/cenodia-owners`; its temporary password is in the Keycloak Secret (see the quick start).
 - **Your own OIDC provider or Microsoft Entra:** map at least one group to `OWNER` in `roleGroups` **before the first sign-in**, and put yourself in it. A person who signs in first with no mapped group becomes a Member.
+- **People who only use cenodia.** A Member sees their usage but can neither create an API key nor open the Playground. The role for that is Developer, which the gateway keeps switched off by default: a `roleGroups.DEVELOPER` entry switches it on (the chart sets `DEVELOPER_ROLE_ENABLED=true`), and people in that group get their own keys and the Playground without any administration rights. With the bundled Keycloak, create a group for them in the Keycloak console and name it in `roleGroups.DEVELOPER`.
 
   ```yaml
   roleGroups:

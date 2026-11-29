@@ -548,6 +548,9 @@ entra:
 # (OIDC_ROLE_GROUP_<ROLE>). Upper-case role names only: OWNER, ADMIN, DEVELOPER, MEMBER,
 # AUDITOR, FINANCE, SECURITY. With the bundled Keycloak the defaults are the realm's groups
 # (/cenodia-owners, /cenodia-admins, /cenodia-users); entries here override them.
+# The Developer role (own API keys and the Playground, no administration) is switched off in the
+# gateway by default; a DEVELOPER entry here switches it on (DEVELOPER_ROLE_ENABLED=true). A Member
+# can neither create a key nor use the Playground.
 roleGroups: {}
 #  OWNER: "/owners"
 #  ADMIN: "/admins"

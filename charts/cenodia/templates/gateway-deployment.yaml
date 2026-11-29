@@ -231,6 +231,11 @@ spec:
             - name: {{ printf "OIDC_ROLE_GROUP_%s" $role }}
               value: {{ $group | quote }}
             {{- end }}
+            {{- /* The gateway drops a mapping to the Developer role while the role is switched off (its default). */}}
+            {{- if and (hasKey $groups "DEVELOPER") (not (hasKey .Values.gateway.env "DEVELOPER_ROLE_ENABLED")) }}
+            - name: DEVELOPER_ROLE_ENABLED
+              value: "true"
+            {{- end }}
             {{- range $name, $value := .Values.gateway.env }}
             - name: {{ $name }}
               value: {{ $value | quote }}
