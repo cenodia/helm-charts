@@ -117,6 +117,11 @@ topologySpreadConstraints:
 {{- include "cenodia.isLocalHost" (include "cenodia.publicHost" .) -}}
 {{- end -}}
 
+{{/* The two demo accounts with public passwords: local mode and the bundled Keycloak only. */}}
+{{- define "cenodia.demoUsersEnabled" -}}
+{{- if and .Values.local.demoUsers.enabled .Values.keycloak.enabled (include "cenodia.isLocal" .) -}}true{{- end -}}
+{{- end -}}
+
 {{/* The bundled edge proxy: local mode's only way in. */}}
 {{- define "cenodia.edgeEnabled" -}}
 {{- include "cenodia.isLocal" . -}}
@@ -227,6 +232,9 @@ and never resolve them off the machine. Usage: include "cenodia.isLocalHost" "ce
 The edge proxy's Caddyfile, indented with tabs (Caddy's own format). Handle blocks with named matchers keep their order and the bare handle
 comes last, so: Keycloak on its own local host (only /realms and /resources unless exposeAdminConsole), the gateway paths (prefix match like the Ingress,
 streamed without buffering), Keycloak's /realms and /resources on the shared origin, the dashboard.
+The port-forward also answers on other names of this machine (localhost, 127.0.0.1). The API works
+there, but a dashboard opened on such a name cannot sign in (the realm's redirect URIs, the token
+issuer and CORS carry the public host), so those page requests are redirected to the public address.
 */}}
 {{- define "cenodia.edgeCaddyfile" -}}
 {
@@ -267,6 +275,10 @@ streamed without buffering), Keycloak's /realms and /resources on the shared ori
 		reverse_proxy {{ .kc }}
 	}
 {{- end }}
+	@other_local_name host {{ join " " .otherLocalNames }}
+	handle @other_local_name {
+		redir {{ .publicUrl }}{uri}
+	}
 	handle {
 		reverse_proxy {{ .dash }}
 	}
@@ -388,6 +400,13 @@ CORS_ORIGIN must be https in a production gateway.
 {{- end -}}
 {{- if and (not (include "cenodia.isDevEnvironment" $env)) (eq (urlParse (include "cenodia.publicUrl" .)).scheme "http") -}}
 {{- fail (printf "gateway.environment=%s is a production environment, and a production gateway refuses the http origin %s (CORS_ORIGIN must be https). Leave gateway.environment at auto for local mode." $env (include "cenodia.publicUrl" .)) -}}
+{{- end -}}
+{{/* The demo accounts have public passwords: local mode only, and their names are taken. */}}
+{{- if and .Values.local.demoUsers.enabled (not (include "cenodia.isLocal" .)) -}}
+{{- fail (printf "local.demoUsers.enabled creates the accounts admin/adminpass and user/userpass, whose passwords are public. They exist only in local mode (host localhost or *.localhost), but %s is a real host: remove local.demoUsers.enabled. If this release ran in local mode with the demo accounts before, delete both users in the Keycloak console as well: the realm is imported once and keeps them." $host) -}}
+{{- end -}}
+{{- if and (include "cenodia.demoUsersEnabled" .) .Values.keycloak.initialUser.enabled (has (lower .Values.keycloak.initialUser.username) (list "admin" "user")) -}}
+{{- fail (printf "keycloak.initialUser.username=%s is also the name of a demo account (local.demoUsers creates admin and user), and Keycloak cannot import two users with one name. Choose another initial user name or turn local.demoUsers.enabled off." .Values.keycloak.initialUser.username) -}}
 {{- end -}}
 {{/*
 Local mode stays on the workstation: a development gateway is reached through kubectl port-forward and the

@@ -23,6 +23,15 @@
           "minimum": 1,
           "maximum": 65535
         },
+        "demoUsers": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
         "edge": {
           "type": "object",
           "properties": {

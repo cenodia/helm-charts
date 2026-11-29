@@ -39,6 +39,7 @@ combos=(
   "ingress:$chart/ci/ingress-values.yaml"
   "httproute:$chart/ci/httproute-values.yaml"
   "production:$chart/ci/production-values.yaml"
+  "demo-users:$chart/ci/demo-users-values.yaml"
 )
 for example in examples/*-values.yaml; do
   combos+=("example-$(basename "$example" -values.yaml):$example")
@@ -187,6 +188,32 @@ expect_render "local mode on port 80" "env:gateway:CORS_ORIGIN=http://cenodia.lo
 expect_render "a separate local Keycloak host exposes only /realms and /resources" \
   "config:edge~@keycloak_public%20path%20/realms%20/realms/*%20/resources%20/resources/* config:edge~respond%20404" \
   -f "$local" --set keycloak.host=auth.localhost
+# The port-forward also answers on localhost and 127.0.0.1, where sign-in cannot work: dashboard
+# pages opened there are redirected to the public address (the API keeps answering on every name).
+expect_render "pages opened on localhost or 127.0.0.1 are redirected to the public address" \
+  "config:edge~@other_local_name%20host%20localhost%20127.0.0.1 config:edge~redir%20$origin{uri}" -f "$local"
+expect_render "with host=localhost only 127.0.0.1 is another name" \
+  "config:edge~@other_local_name%20host%20127.0.0.1 config:edge~redir%20http://localhost:8080{uri}" \
+  -f "$local" --set host=localhost
+# The demo accounts carry public passwords: off by default, local mode only.
+echo "== the demo accounts file matches its passwords"
+python3 hack/demo-users.py || failed=1
+expect_render "no demo account by default" \
+  "noconfig:keycloak~admin@cenodia.local noconfig:keycloak~user@cenodia.local" -f "$local"
+expect_render "the demo accounts in local mode" \
+  "config:keycloak~admin@cenodia.local config:keycloak~user@cenodia.local config:keycloak~pbkdf2-sha512" \
+  -f "$local" --set local.demoUsers.enabled=true
+expect_failure "the demo accounts on a real host" "whose passwords are public" \
+  -f "$real" --set local.demoUsers.enabled=true
+expect_failure "an initial user named like a demo account" "is also the name of a demo account" \
+  -f "$local" --set local.demoUsers.enabled=true --set keycloak.initialUser.username=Admin
+expect_render "an upper-case public host is not redirected to itself" "config:edge~@other_local_name%20host%20127.0.0.1" \
+  -f "$local" --set publicUrl=http://LOCALHOST:8080
+echo "== the notes name the demo accounts"
+if ! render_notes -f "$local" --set local.demoUsers.enabled=true | grep -qF "admin / adminpass"; then
+  echo "   NOTES do not name the demo accounts" >&2
+  failed=1
+fi
 echo "== the notes print the port of publicUrl"
 if ! render_notes -f "$local" --set publicUrl=http://cenodia.localhost:9090 \
     | grep -qF "port-forward svc/release-cenodia-edge 9090:8080"; then

@@ -32,8 +32,18 @@ local:
   # It is part of every URL, the token issuer and the realm's redirect URIs, so the local port of
   # `kubectl port-forward` must be this port.
   port: 8080
+  # -- Two demo accounts in the bundled Keycloak realm, for a quick try on your own machine:
+  # `admin` / `adminpass` (group cenodia-owners, role Owner) and `user` / `userpass` (group
+  # cenodia-users, role Member). No password change is forced. The passwords are public, so the
+  # accounts exist only in local mode: the chart refuses this value on a real host. Like the whole
+  # realm they are imported on Keycloak's first start only, so set it at the install; if you later
+  # move the same release to a real host, delete both users in the Keycloak console first.
+  demoUsers:
+    enabled: false
   # -- A small reverse proxy (Caddy) that serves the dashboard, the API (exposure.gatewayPaths)
-  # and Keycloak (/realms, /resources) on one origin, behind a ClusterIP Service. Rendered in local
+  # and Keycloak (/realms, /resources) on one origin, behind a ClusterIP Service. A dashboard page
+  # opened on localhost or 127.0.0.1 is redirected to the public address, because sign-in works
+  # only there (the API answers on every name). Rendered in local
   # mode, which is for a workstation: the chart refuses a LoadBalancer or NodePort Service, an
   # Ingress and an HTTPRoute there.
   edge:

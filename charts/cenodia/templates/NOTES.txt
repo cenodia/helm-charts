@@ -9,9 +9,19 @@ LOCAL MODE ({{ include "cenodia.publicHost" . }}: plain http, ENVIRONMENT={{ inc
   domain (https, production settings), see the README, "Production install".
   1. Forward the port and keep the command running:
        kubectl -n {{ $ns }} port-forward svc/{{ include "cenodia.componentName" (dict "root" . "component" "edge") }} {{ $port }}:8080
-  2. Open {{ $url }} in Chrome, Firefox or Edge.
+  2. Open {{ $url }} in Chrome, Firefox or Edge: exactly this address, sign-in works
+     only there (a page opened on localhost or 127.0.0.1 is redirected to it).
      Keep the local port {{ $port }}: the sign-in addresses carry it.
-{{- if and .Values.keycloak.enabled .Values.keycloak.initialUser.enabled }}
+{{- if include "cenodia.demoUsersEnabled" . }}
+  3. Sign in with a demo account (local.demoUsers):
+       admin / adminpass   role Owner
+       user  / userpass    role Member
+     Their passwords are public: for this workstation only.
+{{- if .Values.keycloak.initialUser.enabled }}
+     The account "{{ .Values.keycloak.initialUser.username }}" (role Owner) exists as well; its temporary password:
+       kubectl -n {{ $ns }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
+{{- end }}
+{{- else if and .Values.keycloak.enabled .Values.keycloak.initialUser.enabled }}
   3. Sign in as "{{ .Values.keycloak.initialUser.username }}" (role Owner). The temporary password, which you change at the first sign-in:
        kubectl -n {{ $ns }} get secret {{ include "cenodia.keycloakSecretName" . }} -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
 {{- end }}

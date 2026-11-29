@@ -18,7 +18,9 @@ the dashboard's CSP and the realm's redirect URIs agree by construction. Reached
 {{- if and .Values.keycloak.enabled (not (include "cenodia.keycloakSameOrigin" .)) (include "cenodia.isLocalHost" (include "cenodia.keycloakHost" .)) }}
 {{- $kcOwnHost = include "cenodia.keycloakHost" . }}
 {{- end }}
-{{- $caddyfile := include "cenodia.edgeCaddyfile" (dict "gw" $gw "dash" $dash "kc" $kc "gwPaths" $gwPaths "sameOrigin" (include "cenodia.keycloakSameOrigin" .) "kcOwnHost" $kcOwnHost "kcAdmin" .Values.keycloak.exposeAdminConsole) }}
+{{- /* Other names under which the port-forward answers on this machine. */}}
+{{- $otherLocalNames := without (list "localhost" "127.0.0.1") (lower (include "cenodia.publicHost" .)) $kcOwnHost }}
+{{- $caddyfile := include "cenodia.edgeCaddyfile" (dict "gw" $gw "dash" $dash "kc" $kc "gwPaths" $gwPaths "sameOrigin" (include "cenodia.keycloakSameOrigin" .) "kcOwnHost" $kcOwnHost "kcAdmin" .Values.keycloak.exposeAdminConsole "otherLocalNames" $otherLocalNames "publicUrl" (include "cenodia.publicUrl" .)) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
