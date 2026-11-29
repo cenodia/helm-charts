@@ -19,8 +19,9 @@ The chart is in the repository [cenodia/helm-charts](https://github.com/cenodia/
 ## Start locally
 
 1. Prerequisites and the one command: [Quick start on your machine](https://github.com/cenodia/helm-charts/blob/main/README.md#quick-start-on-your-machine). The images are private, so the registry credential is needed even without a license: [Registry credentials](https://github.com/cenodia/helm-charts/blob/main/README.md#registry-credentials).
-2. After the install the person runs the printed `kubectl port-forward` to the edge Service (component `edge`), reads the `owner` password with the printed command, opens `http://cenodia.localhost:8080`, signs in and changes the password.
-3. What local mode derives and its limits (keep the port, browsers, workstation only: no LoadBalancer, NodePort, Ingress or HTTPRoute): [Local mode](https://github.com/cenodia/helm-charts/blob/main/README.md#local-mode).
+2. After the install the person runs the printed `kubectl port-forward` to the edge Service (component `edge`), reads the `owner` password with the printed command, opens `http://cenodia.localhost:8080` (exactly this address, not `localhost:8080`), signs in and changes the password. For a quick try, `--set local.demoUsers.enabled=true` at the install adds the demo accounts `admin` / `adminpass` (Owner) and `user` / `userpass` (Member); they are local mode only and never for a real host.
+3. The whole way on a fresh kind cluster, including a model server on the person's machine (the provider endpoint must be an IP address, plain http is refused for host names): `QUICKSTART.md` in the repository root. Check `kubectl config current-context` before any install, and name the cluster with `--kube-context`.
+4. What local mode derives and its limits (keep the port, browsers, workstation only: no LoadBalancer, NodePort, Ingress or HTTPRoute): [Local mode](https://github.com/cenodia/helm-charts/blob/main/README.md#local-mode).
 
 ## Enter the license
 

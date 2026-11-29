@@ -1,3 +1,20 @@
+<p align="center">
+  <a href="https://cenodia.io/en/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/cenodia-logo-on-dark.svg">
+      <img src=".github/assets/cenodia-logo.svg" alt="cenodia" width="320">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://cenodia.io/en/">Website</a> ·
+  <a href="https://docs.cenodia.io/">Documentation</a> ·
+  <a href="https://cenodia.io/en/pricing/">Pricing</a> ·
+  <a href="https://cenodia.io/de/lizenzvertrag/">License agreement</a> ·
+  <a href="https://cenodia.io/en/managed/">Managed service</a>
+</p>
+
 # cenodia Helm charts
 
 Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and Gemini compatible proxy with tenant-scoped budgets, guardrails, routing, an MCP proxy and a dashboard. The chart starts on a local cluster with one command and moves to production in the cloud of your choice by swapping components through values.
@@ -25,6 +42,9 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - [Troubleshooting](#troubleshooting)
 - [Claude skill](#claude-skill)
 - [Development and CI](#development-and-ci)
+- [License](#license)
+- [Managed service](#managed-service)
+- [Credits](#credits)
 
 ## Quick start on your machine
 
@@ -35,7 +55,9 @@ helm install cenodia oci://ghcr.io/cenodia/charts/cenodia \
   --set-file imageCredentials.dockerconfigjson=cenodia-pull.json
 ```
 
-Add `--set license.key=lk_...` to be licensed from the first start; the license must be issued for the domain `cenodia.localhost`. Add `--version <chart version>` to pin a version, and `-n <namespace> --create-namespace` for another namespace.
+Add `--set license.key=lk_...` to be licensed from the first start; the license must be issued for the domain `cenodia.localhost`. Add `--set local.demoUsers.enabled=true` for two demo accounts (`admin` / `adminpass`, `user` / `userpass`), `--version <chart version>` to pin a version, and `-n <namespace> --create-namespace` for another namespace. `helm install` goes to the cluster of your current kubectl context: check it with `kubectl config current-context` first, or name it with `--kube-context`.
+
+**[QUICKSTART.md](QUICKSTART.md)** walks through the whole way on a fresh kind cluster, from the cluster to a first answer from a model, including a model server on your own machine.
 
 The install notes print the next steps:
 
@@ -46,7 +68,7 @@ kubectl port-forward svc/cenodia-edge 8080:8080
 kubectl get secret cenodia-keycloak -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
 ```
 
-3. Open <http://cenodia.localhost:8080> in Chrome, Firefox or Edge, press **Continue with company account**, sign in as `owner` and choose a new password (at least 12 characters).
+3. Open <http://cenodia.localhost:8080> in Chrome, Firefox or Edge, press **Continue with company account**, sign in as `owner` and choose a new password (at least 12 characters). Use exactly this address: sign-in works only there, and a page opened on `localhost:8080` is redirected to it.
 4. Without a license you see the lock screen. Press **Enter license** and paste the key (see [The license](#the-license)).
 
 Resource names are `<release>-cenodia-<component>`; when the release name already contains `cenodia`, as here, it is `<release>-<component>`. `helm get notes cenodia` prints the exact commands for your release. Then **back up the encryption key**, see [Secrets and backups](#secrets-and-backups).
@@ -83,9 +105,12 @@ Every pod of the release uses the list, so a mirror behind the same credential a
 A host `localhost` or `*.localhost`, the default `cenodia.localhost`, is local mode. Browsers treat such a host as a secure context over plain http and never resolve it off the machine, so the chart runs without TLS there and only there:
 
 - The public address is `http://<host>:<local.port>`, by default <http://cenodia.localhost:8080>.
-- `gateway.environment: auto` derives `ENVIRONMENT=dev`. That lifts the gateway's https checks (the CORS origin; provider endpoints may then use http, for example a model server on your machine). It is not a sign-in bypass: people still sign in, and the release images have no such mode.
+- `gateway.environment: auto` derives `ENVIRONMENT=dev`. That lifts the gateway's https check on the CORS origin. It is not a sign-in bypass: people still sign in, and the release images have no such mode.
+- A model server on your machine (LM Studio, Ollama) can be a provider over plain http, but only by IP address: the gateway accepts `http://` for loopback and private addresses and refuses it for a host name such as `host.docker.internal`. [QUICKSTART.md](QUICKSTART.md#5-connect-a-model) shows how to find the address.
 - Keycloak shares the origin: `/realms` and `/resources` go to Keycloak, the admin console stays unpublished.
 - A small edge proxy (Caddy, pinned by digest, behind a ClusterIP Service) serves the dashboard, the API and Keycloak on that one origin. Nothing is published outside the cluster; you reach it with the one `kubectl port-forward`, and the NetworkPolicy admits only the edge proxy to the other components.
+- The port-forward also answers on `localhost` and `127.0.0.1`. The API works there (for clients that cannot resolve `*.localhost`), but sign-in does not, so the edge proxy redirects dashboard pages opened on those names to the public address.
+- `local.demoUsers.enabled=true` adds two demo accounts to the realm: `admin` / `adminpass` (Owner) and `user` / `userpass` (Member), with no forced password change. Their passwords are public, so they exist in local mode only: the chart refuses the value on a real host. They are imported with the realm on Keycloak's first start, so set the value at the install. If you later move the same release to a real host, delete both users in the Keycloak console first.
 - `resourcesPreset: auto` picks small requests: about 0.95 GiB of memory and 0.26 CPU in total.
 
 Keep the port. The realm is imported on Keycloak's first start, and its redirect URIs and the token issuer carry `local.port`; a browser on another port ends at Keycloak's "Invalid parameter: redirect_uri". For another port install with `--set local.port=9090` and forward `9090:8080`.
@@ -227,6 +252,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `host` | `cenodia.localhost` | Public host of the dashboard and the API; the domain of your license. `localhost` or `*.localhost` is local mode. |
 | `publicUrl` | `""` | Full origin override (default `https://<host>`, in local mode `http://<host>:<local.port>`). When set, the Ingress, the HTTPRoute, CORS and the realm use its host. The same holds for `keycloak.publicUrl`. |
 | `local.port` | `8080` | The browser's port in local mode. |
+| `local.demoUsers.enabled` | `false` | Demo accounts `admin` / `adminpass` (Owner) and `user` / `userpass` (Member) in the bundled Keycloak. Local mode only; refused on a real host. |
 | `local.edge.image.*` | Caddy `2.11.9-alpine` by digest | The edge proxy of local mode. |
 | `resourcesPreset` | `auto` | `small` in local mode, `standard` on a real host; a component's own `resources` win. |
 | `image.registry` | `europe-west3-docker.pkg.dev/cenodia/cenodia` | Registry prefix of both images; override for a mirror. |
@@ -499,7 +525,7 @@ Renamed or changed since chart 0.1.0, so check your values file before you upgra
 - `host` defaults to `cenodia.localhost` (the one-command local mode) and `keycloak.host` defaults to empty. The old `example.com` defaults are gone. Set both for a real host, and the chart then applies its production rules.
 - `gateway.environment` defaults to `auto` instead of `prod`. On a real host with an https `publicUrl` it resolves to production, and the chart refuses a development value on a real host.
 - The per-component `resources` defaults are empty. The new `resourcesPreset` (default `auto`) sizes the pods, and a `resources` block you set on a component still wins as a whole. Set your own `resources` if you rely on the old fixed requests.
-- New values: `local.*` (the edge proxy of local mode), `gateway.adminApiKey`, `gateway.extraContainers`, `gateway.extraInitContainers`, `gateway.serviceAccountName`, `externalDatabase.sslMode`, `externalDatabase.sslRootCert`, `externalRedis.sslRootCert`, `keycloak.cache` and `keycloak.database.sslMode`. Database and Redis TLS need cenodia 1.18 or later.
+- New values: `local.*` (the port, the edge proxy and the optional demo accounts of local mode), `gateway.adminApiKey`, `gateway.extraContainers`, `gateway.extraInitContainers`, `gateway.serviceAccountName`, `externalDatabase.sslMode`, `externalDatabase.sslRootCert`, `externalRedis.sslRootCert`, `keycloak.cache` and `keycloak.database.sslMode`. Database and Redis TLS need cenodia 1.18 or later.
 - The default image tag is `v1.18.0`. From cenodia 1.18 an installation that was never licensed answers `403 license_required` on the AI routes, see [The license](#the-license).
 
 ## Security defaults
@@ -507,7 +533,7 @@ Renamed or changed since chart 0.1.0, so check your values file before you upgra
 - Every container runs as a non-root user with a read-only root filesystem, no privilege escalation, all capabilities dropped and the `RuntimeDefault` seccomp profile. The one exception is the local-mode edge proxy, which keeps `NET_BIND_SERVICE` because the Caddy binary carries that file capability; the Pod Security Standard `restricted` allows it. Writable paths are explicit `emptyDir` mounts.
 - Service account tokens are not mounted, also with `serviceAccountName`.
 - Real hosts get the standard resources, where memory limits equal memory requests; local mode gets small requests below their limits. There is no CPU limit.
-- Secrets are generated in the cluster or referenced; no secret value is in the chart. The break-glass admin key is a Secret reference only.
+- Secrets are generated in the cluster or referenced; no secret value is in the chart. The break-glass admin key is a Secret reference only. The one exception is opt-in and local: the demo accounts of `local.demoUsers` have fixed, public passwords, and the chart refuses them on a real host.
 - A real host is always https and `ENVIRONMENT=prod`; the chart refuses http and a development environment there. Local mode stays behind a ClusterIP Service and `kubectl port-forward`.
 - `networkPolicy.enabled` (on by default) restricts ingress: PostgreSQL accepts only the gateway and Keycloak, Redis only the gateway, and the gateway, the dashboard and Keycloak accept traffic on their ports from `networkPolicy.allowFrom`. On a real host an empty list means any source, which includes load balancers that are not pods; in local mode it means the edge proxy only. To restrict a real host, list your ingress controller's `namespaceSelector` and the `ipBlock` of a load balancer that is not a pod:
 
@@ -535,7 +561,8 @@ Renamed or changed since chart 0.1.0, so check your values file before you upgra
 | `503 license_state_unavailable` on AI routes | The pod could not read the license state for 15 minutes after its start (cenodia 1.18 and later). Check the database connection in the gateway log. |
 | `403 license_required` on AI routes | The installation was never licensed (cenodia 1.18 and later). Enter a license. |
 | `403 waiting_for_seat` at sign-in | All seats of the license are taken. An administrator activates the person once a seat is free, or you move to a larger license. |
-| Keycloak shows "Invalid parameter: redirect_uri" | The browser uses another host or port than at install time. Locally, forward exactly `local.port`; after a host change, update the realm's client (see [Bundled Keycloak](#bundled-keycloak-default)). |
+| Keycloak shows "Invalid parameter: redirect_uri" | The browser uses another host or port than at install time. Locally, open exactly `http://cenodia.localhost:8080` (not `localhost:8080`; from chart 0.2.0 the edge proxy redirects there) and forward exactly `local.port`; after a host change, update the realm's client (see [Bundled Keycloak](#bundled-keycloak-default)). |
+| A provider test says "HTTP is not allowed for hostname" | The gateway accepts a plain http provider endpoint only by loopback or private IP address. Use the IP address instead of the host name, see [QUICKSTART.md](QUICKSTART.md#5-connect-a-model). |
 | Signed in, but the dashboard answers 401 | The token's issuer does not equal the gateway's `OIDC_ISSUER`. With your own provider, `oidc.issuer` must match the token's `iss` exactly (also a trailing slash); with Keycloak, `keycloak.host` / `keycloak.publicUrl` must not change after the install. |
 | <http://cenodia.localhost:8080> stopped answering | The port-forward ended (for example after an upgrade replaced the edge proxy). Start it again. |
 
@@ -549,8 +576,53 @@ Renamed or changed since chart 0.1.0, so check your values file before you upgra
 hack/validate.sh     # needs helm, kubeconform and python3 with PyYAML
 ```
 
-It lints and renders the chart for every `charts/cenodia/ci/*-values.yaml` and `examples/*-values.yaml` file, validates the manifests with kubeconform (strict), checks that every referenced Secret is rendered or provided ([`hack/check-refs.py`](hack/check-refs.py)), asserts derived values such as `ENVIRONMENT`, the issuer, the NetworkPolicy peers and the local-mode requests ([`hack/check-render.py`](hack/check-render.py)), runs the guards that must refuse a render, and checks that this README's one command and production values match what it renders.
+It lints and renders the chart for every `charts/cenodia/ci/*-values.yaml` and `examples/*-values.yaml` file, validates the manifests with kubeconform (strict), checks that every referenced Secret is rendered or provided ([`hack/check-refs.py`](hack/check-refs.py)), asserts derived values such as `ENVIRONMENT`, the issuer, the NetworkPolicy peers and the local-mode requests ([`hack/check-render.py`](hack/check-render.py)), checks that the demo accounts file matches its documented passwords ([`hack/demo-users.py`](hack/demo-users.py)), runs the guards that must refuse a render, and checks that this README's one command and production values match what it renders.
 
 The workflow [`lint.yml`](.github/workflows/lint.yml) runs that script, `ct lint`, and, when the repository secret `CENODIA_PULL_SECRET` (the registry `key.json`) exists, the one command on kind with the real images, checking the dashboard, the API and Keycloak through the edge proxy. [`release.yml`](.github/workflows/release.yml) publishes the chart to `oci://ghcr.io/cenodia/charts` when a tag `chart-v<version>` is pushed: the tag must equal `version` in `Chart.yaml`, and a published version is never overwritten ([`hack/check-chart-unpublished.sh`](hack/check-chart-unpublished.sh) refuses on anything but a "not found" answer from the registry).
 
 The Keycloak realm in `charts/cenodia/files/realm.json` derives from the gateway's self-host realm, without demo users; the chart sets the redirect URIs, `sslRequired` and the initial user.
+
+## License
+
+cenodia is commercial software by innFactory AI Consulting GmbH. Using it, including the `gateway` and `dashboard` images that this chart installs, is subject to the **[cenodia license agreement](https://cenodia.io/de/lizenzvertrag/)** (*Lizenzvertrag*, in German). cenodia is free for up to 3 users; larger installations need a paid license, see [pricing](https://cenodia.io/en/pricing/).
+
+The third-party images the chart can deploy alongside, such as PostgreSQL, Valkey and Keycloak, are pulled unchanged from their upstream registries and remain under their own licenses.
+
+## Managed service
+
+You do not have to run cenodia yourself. As a [managed service](https://cenodia.io/en/managed/), the gateway, the dashboard and the database run in your own cloud tenant and [innFactory GmbH](https://innfactory.de/en/) operates them for you. As a cloud reseller, innFactory GmbH can also supply the cloud subscription (STACKIT, Google Cloud, Azure or AWS) and the models, so cloud and models arrive on one invoice.
+
+## Credits
+
+cenodia is a product of [innFactory AI Consulting GmbH](https://innfactory.ai/), Rosenheim, Germany.
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="https://cenodia.io/en/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset=".github/assets/cenodia-logo-on-dark.svg">
+          <img src=".github/assets/cenodia-logo.svg" alt="cenodia" width="180">
+        </picture>
+      </a>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://innfactory.ai/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset=".github/assets/innfactory-ai-logo-on-dark.png">
+          <img src=".github/assets/innfactory-ai-logo-on-light.png" alt="innFactory AI Consulting GmbH" width="180">
+        </picture>
+      </a>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://innfactory.de/en/">
+        <img src=".github/assets/innfactory-logo.png" alt="innFactory GmbH" width="160">
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://cenodia.io/en/">cenodia.io</a><br>The product: website, <a href="https://docs.cenodia.io/">documentation</a> and <a href="https://cenodia.io/en/pricing/">pricing</a></td>
+    <td align="center"><a href="https://innfactory.ai/">innFactory AI Consulting GmbH</a><br>Maker of cenodia; licenses through the <a href="https://hub.innfactory.ai/licenses">AI Hub</a></td>
+    <td align="center"><a href="https://innfactory.de/en/">innFactory GmbH</a><br><a href="https://cenodia.io/en/managed/">Managed service</a> and cloud reselling</td>
+  </tr>
+</table>
