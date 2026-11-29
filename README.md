@@ -491,6 +491,17 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 0.2.0 (cenodia 1.18.0)
+
+Renamed or changed since chart 0.1.0, so check your values file before you upgrade:
+
+- `registry.pullSecret.name` is now `imageCredentials.name`, and `registry.pullSecret.dockerconfigjson` is now `imageCredentials.dockerconfigjson`. The chart creates the pull Secret and the `imagePullSecrets` entry itself, so `imagePullSecrets` now defaults to an empty list.
+- `host` defaults to `cenodia.localhost` (the one-command local mode) and `keycloak.host` defaults to empty. The old `example.com` defaults are gone. Set both for a real host, and the chart then applies its production rules.
+- `gateway.environment` defaults to `auto` instead of `prod`. On a real host with an https `publicUrl` it resolves to production, and the chart refuses a development value on a real host.
+- The per-component `resources` defaults are empty. The new `resourcesPreset` (default `auto`) sizes the pods, and a `resources` block you set on a component still wins as a whole. Set your own `resources` if you rely on the old fixed requests.
+- New values: `local.*` (the edge proxy of local mode), `gateway.adminApiKey`, `gateway.extraContainers`, `gateway.extraInitContainers`, `gateway.serviceAccountName`, `externalDatabase.sslMode`, `externalDatabase.sslRootCert`, `externalRedis.sslRootCert`, `keycloak.cache` and `keycloak.database.sslMode`. Database and Redis TLS need cenodia 1.18 or later.
+- The default image tag is `v1.18.0`. From cenodia 1.18 an installation that was never licensed answers `403 license_required` on the AI routes, see [The license](#the-license).
+
 ## Security defaults
 
 - Every container runs as a non-root user with a read-only root filesystem, no privilege escalation, all capabilities dropped and the `RuntimeDefault` seccomp profile. The one exception is the local-mode edge proxy, which keeps `NET_BIND_SERVICE` because the Caddy binary carries that file capability; the Pod Security Standard `restricted` allows it. Writable paths are explicit `emptyDir` mounts.
