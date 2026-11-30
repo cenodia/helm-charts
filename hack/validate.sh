@@ -195,6 +195,10 @@ expect_render "pages opened on localhost or 127.0.0.1 are redirected to the publ
 expect_render "with host=localhost only 127.0.0.1 is another name" \
   "config:edge~@other_local_name%20host%20127.0.0.1 config:edge~redir%20http://localhost:8080{uri}" \
   -f "$local" --set host=localhost
+# Entra: the dashboard signs in with the client id the gateway expects as the token audience.
+expect_render "Entra uses one client id for the gateway and the dashboard" \
+  "env:gateway:ENTRA_CLIENT_ID=11111111-1111-1111-1111-111111111111 env:dashboard:NEXT_PUBLIC_ENTRA_CLIENT_ID=11111111-1111-1111-1111-111111111111" \
+  -f "$chart/ci/entra-values.yaml"
 # The demo accounts carry public passwords: off by default, local mode only.
 echo "== the demo accounts file matches its passwords"
 python3 hack/demo-users.py || failed=1

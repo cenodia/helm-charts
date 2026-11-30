@@ -98,7 +98,7 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia \
   --set gateway.env.GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM=true
 ```
 
-After that an address such as `http://my-mcp.my-namespace.svc.cluster.local:8080/mcp` is accepted. Webhooks stay https only and are never delivered to a private address.
+After that an address such as `http://my-mcp.my-namespace.svc.cluster.local:8080/mcp` is accepted. Webhooks stay https only and are never delivered to a private address. A guardrail detector (a token classification model such as GLiNER or Presidio) next to the gateway has its own switch of the same kind, `gateway.env.GATEWAY_DETECTOR_ALLOW_PRIVATE_ENDPOINTS=true`.
 
 ## 6. Send the first request
 
@@ -130,6 +130,7 @@ This removes the cluster with everything in it, including the database.
 | The dashboard shows the lock screen | No valid license, or the license was not issued for `cenodia.localhost`. Compare "Domain of this gateway" on the lock screen with your license. |
 | The provider test says "HTTP is not allowed for hostname" | Use the IP address in the endpoint, see step 5. |
 | An MCP server or API is refused with "upstream_url must use https://" | Set `gateway.env.GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM=true`, see step 5. |
+| A coding tool (Claude Code, OpenCode) gets an error from a local model that answers `curl` | These tools send about 20,000 tokens of instructions with every request, more than the context window a small local model is loaded with by default (8,192 tokens in the LM Studio test). Load the model with a larger context window. |
 | The request answers `401 Invalid API key` | The call needs an `aig_` key from the dashboard. The break-glass admin key reaches the admin API only. |
 
 More: [Troubleshooting](README.md#troubleshooting) in the README.

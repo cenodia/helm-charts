@@ -531,13 +531,17 @@ oidc:
   # -- Optional OIDC_GROUPS_CLAIM.
   groupsClaim: ""
 
-# Microsoft Entra ID. Used when Keycloak is off and `oidc.issuer` is empty.
+# Microsoft Entra ID. Used when Keycloak is off and `oidc.issuer` is empty. One app registration
+# (platform "Single-page application") serves the dashboard and the API: the dashboard sends its
+# ID token, whose audience is that registration's client id, and the gateway expects exactly it.
 entra:
   # -- ENTRA_TENANT_ID and NEXT_PUBLIC_ENTRA_TENANT_ID.
   tenantId: ""
-  # -- ENTRA_CLIENT_ID, the backend / API app registration.
+  # -- Client id of the app registration: ENTRA_CLIENT_ID (the token audience the gateway expects)
+  # and NEXT_PUBLIC_ENTRA_CLIENT_ID (the registration the dashboard signs in with).
   clientId: ""
-  # -- NEXT_PUBLIC_ENTRA_CLIENT_ID, the dashboard's SPA app registration.
+  # -- Leave empty: the dashboard then uses `clientId`. Another client id here makes every
+  # dashboard request fail with 401 "Invalid token audience" on current gateway versions.
   dashboardClientId: ""
   # -- Optional ENTRA_CLIENT_SECRET (needed for MCP on-behalf-of and the MCP login).
   clientSecret: ""

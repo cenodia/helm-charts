@@ -32,8 +32,9 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - [Swap a component](#swap-a-component)
 - [How the pieces fit together](#how-the-pieces-fit-together)
 - [Values reference](#values-reference)
+- [Gateway settings (environment variables)](#gateway-settings)
 - [Database](#database)
-- [Sign-in: bundled Keycloak, your own OIDC, Microsoft Entra](#sign-in)
+- [Sign-in: bundled Keycloak, your own OIDC, Microsoft Entra, and moving between them](#sign-in)
 - [Redis](#redis)
 - [Exposing cenodia](#exposing-cenodia)
 - [Secrets and backups](#secrets-and-backups)
@@ -265,7 +266,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `gateway.replicaCount` | `1` | Above 1, also configure Redis. |
 | `gateway.adminApiKey.existingSecret` | `""` | Break-glass `GATEWAY_ADMIN_API_KEY` from a Secret. |
 | `gateway.existingSecret` | `""` | Secret with `API_KEY_PEPPER` and `CREDENTIAL_ENCRYPTION_KEY`; empty means the chart generates and keeps them. |
-| `gateway.env`, `gateway.extraEnv`, `gateway.extraEnvFrom` | empty | Any other gateway variable (map, EnvVar list, envFrom). |
+| `gateway.env`, `gateway.extraEnv`, `gateway.extraEnvFrom` | empty | Any other gateway variable (map, EnvVar list, envFrom), see [Gateway settings](#gateway-settings). |
 | `gateway.extraContainers`, `gateway.extraInitContainers`, `gateway.serviceAccountName` | empty | Sidecars (for example a database proxy) and an existing ServiceAccount. Keycloak has the same three. |
 | `gateway.allowProviderRegistrationInUi` | `true` | Lets admins add providers in the dashboard. |
 | `gateway.pdb.enabled`, `gateway.autoscaling.enabled` | `false` | PodDisruptionBudget and HorizontalPodAutoscaler. |
@@ -280,13 +281,49 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `keycloak.database.*` | | Keycloak's own database when `postgresql.enabled=false`, with `sslMode` and `sslRootCert`. |
 | `keycloak.exposeAdminConsole` | `false` | Publish only `/realms` and `/resources`; the admin console stays behind `kubectl port-forward`. |
 | `keycloak.initialUser.*` | enabled, user `owner` | First user in the realm, role Owner. |
-| `oidc.*`, `entra.*`, `roleGroups` | empty | Your own identity provider when Keycloak is off. |
+| `oidc.*`, `entra.*`, `roleGroups` | empty | Your own identity provider when Keycloak is off. Entra needs `entra.tenantId` and `entra.clientId` (one app registration). |
 | `ingress.*`, `httpRoute.*` | off | Exposure on a real host (refused in local mode). |
 | `exposure.gatewayPaths`, `exposure.extraGatewayPaths` | see below | Paths sent to the gateway. |
 | `networkPolicy.enabled`, `networkPolicy.allowFrom` | `true`, `[]` | Ingress NetworkPolicies (needs a CNI that enforces them). |
 | `metrics.apiKey` / `metrics.existingSecret` | `""` | Sets `METRICS_API_KEY` so `/metrics` needs the key. |
 | `secrets.allowGenerated` | `false` | The chart refuses to generate secrets under Argo CD; see "Without `lookup`". |
 | `secrets.keepOnUninstall` | `true` | Keep the generated PostgreSQL and Keycloak secrets when the release is removed. The gateway secret is always kept. |
+
+## Gateway settings
+
+The gateway is configured through environment variables. The chart sets the ones that follow from its values, and every other variable passes through unchanged.
+
+**Set by the chart; change the value, not the variable:**
+
+| Variable | From |
+|---|---|
+| `ENVIRONMENT`, `LOG_LEVEL`, `ALLOW_PROVIDER_REGISTRATION_IN_UI` | `gateway.environment`, `gateway.logLevel`, `gateway.allowProviderRegistrationInUi` |
+| `CORS_ORIGIN`, `GATEWAY_BASE_URL`, `GATEWAY_DASHBOARD_URL` | `host` / `publicUrl` |
+| `API_KEY_PEPPER`, `CREDENTIAL_ENCRYPTION_KEY` | generated once, or `gateway.existingSecret` |
+| `LICENSE_KEY`, `GATEWAY_ADMIN_API_KEY`, `METRICS_API_KEY` | `license.*`, `gateway.adminApiKey.*`, `metrics.*` |
+| `DB_BACKEND`, `DATABASE_URL`, `DATABASE_SSL_ROOT_CERT` | `postgresql.*` or `externalDatabase.*` |
+| `REDIS_URL`, `REDIS_SSL_ROOT_CERT` | `redis.enabled`, `externalRedis.sslRootCert.*` |
+| `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_GROUPS_CLAIM` | `keycloak.*` or `oidc.*` |
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | `entra.*` |
+| `OIDC_ROLE_GROUP_<ROLE>`, `DEVELOPER_ROLE_ENABLED` | `roleGroups` |
+
+The dashboard gets `NEXT_PUBLIC_API_URL` and its sign-in variables (`NEXT_PUBLIC_AUTH_PROVIDER`, `NEXT_PUBLIC_OIDC_*` or `NEXT_PUBLIC_ENTRA_*`) from the same values, and `COMPANION_MANIFEST_URL` from `dashboard.companionManifestUrl`.
+
+**Everything else** goes into `gateway.env` (a map of plain values), `gateway.extraEnv` (EnvVar objects, for a value from a Secret) or `gateway.extraEnvFrom` (a whole ConfigMap or Secret). The gateway reads its variables once at start, so a change needs the rollout that `helm upgrade` does anyway. Some that installs often need:
+
+```yaml
+gateway:
+  env:
+    GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM: "true"        # MCP servers and APIs on private or in-cluster addresses
+    GATEWAY_DETECTOR_ALLOW_PRIVATE_ENDPOINTS: "true"  # a guardrail detector (token classification) next to the gateway
+    OIDC_PROXY_AUTH_ENABLED: "true"                   # accept a person's OIDC token on /v1 and /mcp, not only aig_ keys
+    OTLP_ENDPOINT: http://otel-collector.observability:4317   # traces to an OTLP collector (gRPC; OTLP_PROTOCOL=http for http)
+  extraEnv:
+    - name: REDIS_URL                                 # an external Redis, see "Redis"
+      valueFrom: {secretKeyRef: {name: cenodia-redis, key: url}}
+```
+
+What each variable does, and the settings that live in a `config.yaml` (`CONFIG_FILE`, mounted with `gateway.extraVolumes`), is described in the gateway documentation, starting at [Konfiguration](https://docs.cenodia.io/de/betrieb/konfiguration/) (in German). Do not repeat a variable from the table in `gateway.env`: the pod would then carry it twice. Change the value it comes from instead.
 
 ## Database
 
@@ -378,14 +415,36 @@ keycloak:
   enabled: false
 entra:
   tenantId: <tenant id>                   # ENTRA_TENANT_ID and NEXT_PUBLIC_ENTRA_TENANT_ID
-  clientId: <backend app registration>    # ENTRA_CLIENT_ID
-  dashboardClientId: <SPA app registration>  # NEXT_PUBLIC_ENTRA_CLIENT_ID
+  clientId: <client id of the app registration>   # ENTRA_CLIENT_ID and NEXT_PUBLIC_ENTRA_CLIENT_ID
   existingSecret: cenodia-entra           # optional, ENTRA_CLIENT_SECRET (key ENTRA_CLIENT_SECRET)
 roleGroups:
   OWNER: <Entra group object id>
 ```
 
-Register `https://<host>/auth/callback` as a single-page-application redirect URI of the dashboard app. The gateway documentation covers the Entra specifics, including the MCP login.
+One app registration serves the dashboard and the API. The dashboard sends its ID token, whose audience is the client id of the registration it signed in with, and the gateway accepts exactly `ENTRA_CLIENT_ID` as the audience. So the chart gives both sides `entra.clientId`; leave `entra.dashboardClientId` empty (another client id there ends in `401 Invalid token audience`).
+
+In the app registration:
+
+1. Add the platform **Single-page application** with the redirect URI `https://<host>/auth/callback`. Register `https://<host>` as well: people return there after signing out.
+2. Under **Token configuration**, add a groups claim. Entra then writes the object ids of the groups into the token, and `roleGroups` takes those ids. Let the registration emit only the groups assigned to it (`groupMembershipClaims: ApplicationGroup`): above about 200 groups Entra leaves the list out of the token, and a role that comes from a group is then lost.
+3. Only for MCP on-behalf-of and the MCP login: a client secret (`entra.existingSecret`), a redirect URI of the type **Web** (`https://<host>/mcp/oauth/callback`) and the delegated scope `access_user` under `api://<client id>`.
+
+The details are in the gateway documentation: [Microsoft Entra ID](https://docs.cenodia.io/de/betrieb/identity-provider-entra/) and [MCP login](https://docs.cenodia.io/de/administration/mcp-login/) (in German).
+
+### Move from the bundled Keycloak to Entra or your own provider
+
+The identity provider can be changed on a running install; the gateway's data does not depend on it.
+
+1. Prepare the provider as above and put yourself into the group you map to `OWNER`.
+2. Upgrade with `keycloak.enabled=false`, the `entra.*` (or `oidc.*`) values and `roleGroups` with the new group values. The defaults `/cenodia-owners`, `/cenodia-admins` and `/cenodia-users` apply only to the bundled Keycloak, so without `roleGroups.OWNER` nobody is Owner afterwards (the [break-glass key](#the-first-administrator) still reaches the admin API). `keycloak.host` is no longer needed.
+3. Sign in. The administration area appears only for an Owner or Admin; `GET /api/v1/me/identity` names your role.
+
+What stays and what changes:
+
+- **Stays:** providers, models, API keys, cost centers, flows, guardrails, usage and the license. `aig_` keys keep working during and after the change.
+- **People:** a sign-in is matched to its user record by the account first and by the e-mail address second. A person whose address in the new provider equals the one in Keycloak keeps their record with its keys and budget. Any other person gets a new record, and the old one (for example `owner@cenodia.local`) stays and keeps its seat of the license until you deactivate or delete it under **Users**. If all seats are taken, free one before the change: otherwise your own first sign-in through the new provider waits for a seat (`403 waiting_for_seat`).
+- **Groups:** everything that names a Keycloak group stops matching, because the new tokens carry other group values (Entra: object ids). Besides `roleGroups` that is every group you entered in the dashboard: role mappings, access groups, cost centers and MCP servers that are limited to groups.
+- **Keycloak:** the upgrade removes its pod and Service. Its database stays in the bundled PostgreSQL and its Secret in the namespace until you delete them.
 
 ## Redis
 
@@ -527,6 +586,7 @@ Renamed or changed since chart 0.1.0, so check your values file before you upgra
 - `gateway.environment` defaults to `auto` instead of `prod`. On a real host with an https `publicUrl` it resolves to production, and the chart refuses a development value on a real host.
 - The per-component `resources` defaults are empty. The new `resourcesPreset` (default `auto`) sizes the pods, and a `resources` block you set on a component still wins as a whole. Set your own `resources` if you rely on the old fixed requests.
 - New values: `local.*` (the port, the edge proxy and the optional demo accounts of local mode), `gateway.adminApiKey`, `gateway.extraContainers`, `gateway.extraInitContainers`, `gateway.serviceAccountName`, `externalDatabase.sslMode`, `externalDatabase.sslRootCert`, `externalRedis.sslRootCert`, `keycloak.cache` and `keycloak.database.sslMode`. Database and Redis TLS need cenodia 1.18 or later.
+- `entra.dashboardClientId` is optional and defaults to `entra.clientId`. Entra sign-in works with one app registration only; a values file with two different client ids ends in `401 Invalid token audience`, so remove `dashboardClientId` from it.
 - The default image tag is `v1.18.0`. From cenodia 1.18 an installation that was never licensed answers `403 license_required` on the AI routes, see [The license](#the-license).
 
 ## Security defaults
@@ -565,6 +625,7 @@ Renamed or changed since chart 0.1.0, so check your values file before you upgra
 | Keycloak shows "Invalid parameter: redirect_uri" | The browser uses another host or port than at install time. Locally, open exactly `http://cenodia.localhost:8080` (not `localhost:8080`; from chart 0.2.0 the edge proxy redirects there) and forward exactly `local.port`; after a host change, update the realm's client (see [Bundled Keycloak](#bundled-keycloak-default)). |
 | A provider test says "HTTP is not allowed for hostname" | The gateway accepts a plain http provider endpoint only by loopback or private IP address. Use the IP address instead of the host name, see [QUICKSTART.md](QUICKSTART.md#5-connect-a-model). |
 | Signed in, but the dashboard answers 401 | The token's issuer does not equal the gateway's `OIDC_ISSUER`. With your own provider, `oidc.issuer` must match the token's `iss` exactly (also a trailing slash); with Keycloak, `keycloak.host` / `keycloak.publicUrl` must not change after the install. |
+| Entra: signed in, but every request answers `401 Invalid token audience` | The dashboard signed in with another client id than the gateway expects. Use one app registration: set `entra.clientId` and leave `entra.dashboardClientId` empty, see [Microsoft Entra ID](#microsoft-entra-id). |
 | <http://cenodia.localhost:8080> stopped answering | The port-forward ended (for example after an upgrade replaced the edge proxy). Start it again. |
 
 ## Claude skill

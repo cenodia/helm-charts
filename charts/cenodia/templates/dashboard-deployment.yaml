@@ -95,7 +95,8 @@ spec:
             - name: NEXT_PUBLIC_ENTRA_TENANT_ID
               value: {{ .Values.entra.tenantId | quote }}
             - name: NEXT_PUBLIC_ENTRA_CLIENT_ID
-              value: {{ required "entra.dashboardClientId is required with entra.tenantId" .Values.entra.dashboardClientId | quote }}
+              {{- /* The dashboard sends its ID token to the API, and the gateway expects ENTRA_CLIENT_ID as its audience: one app registration, the same client id on both sides. */}}
+              value: {{ required "entra.clientId is required with entra.tenantId" (default .Values.entra.clientId .Values.entra.dashboardClientId) | quote }}
             {{- end }}
             {{- if .Values.dashboard.companionManifestUrl }}
             - name: COMPANION_MANIFEST_URL
