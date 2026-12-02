@@ -14,3 +14,8 @@ keywords:
   - mcp
 sources:
   - https://github.com/cenodia/helm-charts
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: cenodia license agreement (software and images)
+      url: https://cenodia.io/de/lizenzvertrag/

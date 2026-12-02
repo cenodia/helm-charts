@@ -662,6 +662,8 @@ The Keycloak realm in `charts/cenodia/files/realm.json` derives from the gateway
 
 ## License
 
+This repository, the Helm chart included, is open source under the [Apache License 2.0](LICENSE); see [LICENSE.md](LICENSE.md). The Apache license covers the chart only, not the software it installs.
+
 cenodia is commercial software by innFactory AI Consulting GmbH. Using it, including the `gateway` and `dashboard` images that this chart installs, is subject to the **[cenodia license agreement](https://cenodia.io/de/lizenzvertrag/)** (*Lizenzvertrag*, in German). cenodia is free for up to 3 users; larger installations need a paid license, see [pricing](https://cenodia.io/en/pricing/).
 
 The third-party images the chart can deploy alongside, such as PostgreSQL, Valkey and Keycloak, are pulled unchanged from their upstream registries and remain under their own licenses.
