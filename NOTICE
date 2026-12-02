@@ -14,6 +14,10 @@ cenodia is free for up to 3 users; larger installations need a paid license
 (https://cenodia.io/en/pricing/). The license key and the registry pull key
 come from innFactory AI.
 
+The Apache License does not grant rights to the names cenodia and innFactory or
+to their logos (for example in .github/assets/); they are trademarks of their
+owners.
+
 The third-party images the chart can deploy alongside, such as PostgreSQL,
 Valkey, Keycloak and Caddy, are pulled unchanged from their upstream
 registries and remain under their own licenses.

@@ -91,15 +91,15 @@ kubectl --context kind-cenodia -n cenodia exec deploy/cenodia-gateway -c gateway
 
 For LM Studio: start its local server (port 1234), choose the provider type **LM Studio** and enter `http://192.168.65.254:1234/v1` as the endpoint. This was tested with LM Studio's API authentication switched off.
 
-**An MCP server or an HTTP API on your machine or in the cluster.** The gateway refuses a plain http or private address for MCP servers and for the API proxy unless the operator allows it. For a local try, allow it at the install or with an upgrade:
+**An MCP server or an HTTP API on your machine or in the cluster.** From cenodia 1.19 one switch, `GATEWAY_ALLOW_PRIVATE_UPSTREAM`, decides whether the gateway may reach private and cluster addresses: MCP servers, API upstreams, outbound webhooks, external guardrails, detectors and provider endpoints. When it is not set, it follows `ENVIRONMENT`, and local mode runs a development gateway, so these targets are **allowed in local mode** without any setting. An address such as `http://my-mcp.my-namespace.svc.cluster.local:8080/mcp` is accepted. To try the production behaviour locally, switch it off:
 
 ```bash
 helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia \
   --kube-context kind-cenodia -n cenodia --reuse-values \
-  --set gateway.env.GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM=true
+  --set-string gateway.env.GATEWAY_ALLOW_PRIVATE_UPSTREAM=false
 ```
 
-After that an address such as `http://my-mcp.my-namespace.svc.cluster.local:8080/mcp` is accepted. Webhooks stay https only and are never delivered to a private address. A guardrail detector (a token classification model such as GLiNER or Presidio) next to the gateway has its own switch of the same kind, `gateway.env.GATEWAY_DETECTOR_ALLOW_PRIVATE_ENDPOINTS=true`.
+On a real host the gateway runs in production and refuses private targets unless you set `gateway.env.GATEWAY_ALLOW_PRIVATE_UPSTREAM=true`, see the README, "Gateway settings".
 
 ## 6. Send the first request
 
@@ -130,7 +130,7 @@ This removes the cluster with everything in it, including the database.
 | Pods stay in `ImagePullBackOff` | The registry credential is missing, rotated or disabled. Fetch it again in the AI Hub and repeat step 2. Every fetch replaces the previous credential. |
 | The dashboard shows the lock screen | No valid license, or the license was not issued for `cenodia.localhost`. Compare "Domain of this gateway" on the lock screen with your license. |
 | The provider test says "HTTP is not allowed for hostname" | Use the IP address in the endpoint, see step 5. |
-| An MCP server or API is refused with "upstream_url must use https://" | Set `gateway.env.GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM=true`, see step 5. |
+| An MCP server or API is refused with "upstream_url must use https://" | Local mode allows private targets; on a real host set `gateway.env.GATEWAY_ALLOW_PRIVATE_UPSTREAM=true` (and use https for public targets), see step 5. |
 | A coding tool (Claude Code, OpenCode) gets an error from a local model that answers `curl` | These tools send about 20,000 tokens of instructions with every request, more than the context window a small local model is loaded with by default (8,192 tokens in the LM Studio test). Load the model with a larger context window. |
 | The request answers `401 Invalid API key` | The call needs an `aig_` key from the dashboard. The break-glass admin key reaches the admin API only. |
 

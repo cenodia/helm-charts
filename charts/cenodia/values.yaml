@@ -122,7 +122,8 @@ secrets:
 
 license:
   # -- The `lk_...` license key (LICENSE_KEY). Without a valid license the dashboard
-  # and the admin API lock; AI traffic keeps working.
+  # and the admin API lock. AI traffic keeps working once the install was licensed;
+  # an install that was never licensed answers 403 license_required on the AI routes.
   key: ""
   # -- Or take it from an existing Secret.
   existingSecret: ""
