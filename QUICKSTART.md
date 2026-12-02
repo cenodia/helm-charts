@@ -7,8 +7,9 @@ The steps were run as written on macOS with Docker Desktop, kind and a model ser
 ## What you need
 
 - Docker, [kind](https://kind.sigs.k8s.io/), kubectl and Helm 3.8 or newer (or Helm 4). Any other local cluster works too (minikube, k3d, Docker Desktop); the commands below use kind.
-- The registry credential from the AI Hub: `key.json` (see [Registry credentials](README.md#registry-credentials)). The images are private, also for the free license.
-- A license key (`lk_...`) issued for the domain `cenodia.localhost`. cenodia is free for up to 3 users.
+- Two keys, both from innFactory AI in the [AI Hub](https://hub.innfactory.ai/licenses) under your cenodia license (see [Your two keys](README.md#your-two-keys-from-innfactory-ai)):
+  - the **Google pull key** `key.json` (see [Registry credentials](README.md#registry-credentials)); the images are private, also for the free license;
+  - the **license key** (`lk_...`) issued for the domain `cenodia.localhost`. cenodia is free for up to 3 users.
 - A model to talk to: an API key of a cloud provider, or a model server on your machine such as LM Studio or Ollama.
 
 ## 1. Create a local cluster

@@ -23,6 +23,7 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 |---|---|
 | [`charts/cenodia`](charts/cenodia) | The gateway (port 8080), the dashboard (port 3000) and, optionally, PostgreSQL, Redis (Valkey) and Keycloak. Locally they share one origin behind a small edge proxy; in production they sit on your host behind an Ingress or a Gateway API `HTTPRoute`. |
 
+- [Your two keys from innFactory AI](#your-two-keys-from-innfactory-ai)
 - [Quick start on your machine](#quick-start-on-your-machine)
 - [Registry credentials](#registry-credentials)
 - [Local mode](#local-mode)
@@ -46,6 +47,21 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - [License](#license)
 - [Managed service](#managed-service)
 - [Credits](#credits)
+
+## Your two keys from innFactory AI
+
+The chart is public; the cenodia images it starts (`gateway` and `dashboard` in Google Artifact Registry,
+`europe-west3-docker.pkg.dev/cenodia/cenodia`) are not. To run them you need two keys, and **you get both from
+innFactory AI** with your license, the free license for up to 3 users included:
+
+| Key | What it is | How the chart takes it |
+|---|---|---|
+| **Google pull key** | a Google service-account key (`key.json`, or the ready-made `cenodia-pull-secret.yaml`) that may pull the two images | `--set-file imageCredentials.dockerconfigjson=cenodia-pull.json`, see [Registry credentials](#registry-credentials) |
+| **License key** | `lk_...`, issued for the domain cenodia runs on (`cenodia.localhost` on your machine) | `--set license.key=lk_...`, or a Secret with `license.existingSecret`, see [The license](#the-license) |
+
+Both are in the [innFactory AI Hub](https://hub.innfactory.ai/licenses) under your cenodia license. Without the
+pull key the pods stay in `ImagePullBackOff`; without the license key the dashboard stays locked and AI traffic is
+refused (`403 license_required`). The step-by-step guide is [QUICKSTART.md](QUICKSTART.md).
 
 ## Quick start on your machine
 
@@ -577,7 +593,7 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
-### Release notes: chart 0.2.0 (cenodia 1.18.0)
+### Release notes: chart 0.2.0 (cenodia 1.20.0)
 
 Renamed or changed since chart 0.1.0, so check your values file before you upgrade:
 
@@ -587,7 +603,7 @@ Renamed or changed since chart 0.1.0, so check your values file before you upgra
 - The per-component `resources` defaults are empty. The new `resourcesPreset` (default `auto`) sizes the pods, and a `resources` block you set on a component still wins as a whole. Set your own `resources` if you rely on the old fixed requests.
 - New values: `local.*` (the port, the edge proxy and the optional demo accounts of local mode), `gateway.adminApiKey`, `gateway.extraContainers`, `gateway.extraInitContainers`, `gateway.serviceAccountName`, `externalDatabase.sslMode`, `externalDatabase.sslRootCert`, `externalRedis.sslRootCert`, `keycloak.cache` and `keycloak.database.sslMode`. Database and Redis TLS need cenodia 1.18 or later.
 - `entra.dashboardClientId` is optional and defaults to `entra.clientId`. Entra sign-in works with one app registration only; a values file with two different client ids ends in `401 Invalid token audience`, so remove `dashboardClientId` from it.
-- The default image tag is `v1.18.0`. From cenodia 1.18 an installation that was never licensed answers `403 license_required` on the AI routes, see [The license](#the-license).
+- The default image tag is `v1.20.0`. From cenodia 1.18 an installation that was never licensed answers `403 license_required` on the AI routes, see [The license](#the-license).
 
 ## Security defaults
 
