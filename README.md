@@ -56,7 +56,7 @@ innFactory AI** with your license, the free license for up to 3 users included:
 
 | Key | What it is | How the chart takes it |
 |---|---|---|
-| **Google pull key** | a Google service-account key (`key.json`, or the ready-made `cenodia-pull-secret.yaml`) that may pull the two images | `--set-file imageCredentials.dockerconfigjson=cenodia-pull.json`, see [Registry credentials](#registry-credentials) |
+| **Google pull key** | a Google service-account key that may pull the two images, downloaded as `key.json` or as the ready-made `cenodia-pull-secret.yaml` | turn `key.json` into `cenodia-pull.json` and pass `--set-file imageCredentials.dockerconfigjson=cenodia-pull.json`; or `kubectl apply -f cenodia-pull-secret.yaml` and set `imagePullSecrets[0].name=cenodia-pull`. See [Registry credentials](#registry-credentials) |
 | **License key** | `lk_...`, issued for the domain cenodia runs on (`cenodia.localhost` on your machine) | `--set license.key=lk_...`, or a Secret with `license.existingSecret`, see [The license](#the-license) |
 
 Both are in the [innFactory AI Hub](https://hub.innfactory.ai/licenses) under your cenodia license. Without the
@@ -123,7 +123,7 @@ A host `localhost` or `*.localhost`, the default `cenodia.localhost`, is local m
 
 - The public address is `http://<host>:<local.port>`, by default <http://cenodia.localhost:8080>.
 - `gateway.environment: auto` derives `ENVIRONMENT=dev`. That lifts the gateway's https check on the CORS origin. It is not a sign-in bypass: people still sign in, and the release images have no such mode.
-- A model server on your machine (LM Studio, Ollama) can be a provider over plain http, but only by IP address: the gateway accepts `http://` for loopback and private addresses and refuses it for a host name such as `host.docker.internal`. [QUICKSTART.md](QUICKSTART.md#5-connect-a-model) shows how to find the address. MCP servers and APIs for the API proxy on a private or cluster address need `gateway.env.GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM=true`; `ENVIRONMENT=dev` alone does not allow them.
+- A model server on your machine (LM Studio, Ollama) can be a provider over plain http, but only by IP address: the gateway accepts `http://` for loopback and private addresses and refuses it for a host name such as `host.docker.internal`. [QUICKSTART.md](QUICKSTART.md#5-connect-a-model) shows how to find the address. MCP servers and APIs for the API proxy on a private or cluster address are allowed in local mode: from cenodia 1.19 `GATEWAY_ALLOW_PRIVATE_UPSTREAM` follows `ENVIRONMENT` when it is not set, and local mode runs a development gateway. Set it to `false` to refuse them locally too.
 - Keycloak shares the origin: `/realms` and `/resources` go to Keycloak, the admin console stays unpublished.
 - A small edge proxy (Caddy, pinned by digest, behind a ClusterIP Service) serves the dashboard, the API and Keycloak on that one origin. Nothing is published outside the cluster; you reach it with the one `kubectl port-forward`, and the NetworkPolicy admits only the edge proxy to the other components.
 - The port-forward also answers on `localhost` and `127.0.0.1`. The API works there (for clients that cannot resolve `*.localhost`), but sign-in does not, so the edge proxy redirects dashboard pages opened on those names to the public address.
@@ -330,8 +330,8 @@ The dashboard gets `NEXT_PUBLIC_API_URL` and its sign-in variables (`NEXT_PUBLIC
 ```yaml
 gateway:
   env:
-    GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM: "true"        # MCP servers and APIs on private or in-cluster addresses
-    GATEWAY_DETECTOR_ALLOW_PRIVATE_ENDPOINTS: "true"  # a guardrail detector (token classification) next to the gateway
+    GATEWAY_ALLOW_PRIVATE_UPSTREAM: "true"            # 1.19+: private or in-cluster targets (providers, MCP, APIs, webhooks, guardrails, detectors); off on a real host by default
+    # GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM / GATEWAY_DETECTOR_ALLOW_PRIVATE_ENDPOINTS: older per-kind overrides; when set, they win for their kinds
     OIDC_PROXY_AUTH_ENABLED: "true"                   # accept a person's OIDC token on /v1 and /mcp, not only aig_ keys
     OTLP_ENDPOINT: http://otel-collector.observability:4317   # traces to an OTLP collector (gRPC; OTLP_PROTOCOL=http for http)
   extraEnv:
@@ -593,7 +593,9 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
-### Release notes: chart 0.2.0 (cenodia 1.20.0)
+### Release notes: chart 1.0.0 (cenodia 1.20.0)
+
+The first public release of the chart, open source under Apache-2.0.
 
 Renamed or changed since chart 0.1.0, so check your values file before you upgrade:
 
@@ -661,6 +663,8 @@ The workflow [`lint.yml`](.github/workflows/lint.yml) runs that script, `ct lint
 The Keycloak realm in `charts/cenodia/files/realm.json` derives from the gateway's self-host realm, without demo users; the chart sets the redirect URIs, `sslRequired` and the initial user.
 
 ## License
+
+This repository, the Helm chart included, is open source under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE). The Apache license covers the chart only, not the software it installs.
 
 cenodia is commercial software by innFactory AI Consulting GmbH. Using it, including the `gateway` and `dashboard` images that this chart installs, is subject to the **[cenodia license agreement](https://cenodia.io/de/lizenzvertrag/)** (*Lizenzvertrag*, in German). cenodia is free for up to 3 users; larger installations need a paid license, see [pricing](https://cenodia.io/en/pricing/).
 

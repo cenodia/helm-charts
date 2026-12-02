@@ -66,7 +66,8 @@ through values or through your own environment (gateway.extraEnv, dashboard.extr
 License
   No license is set. The dashboard and the admin API stay locked ("403 license_locked") until the
   first administrator enters the key on the lock screen, or you set `license.key` (or
-  `license.existingSecret`). The license must be issued for the domain "{{ include "cenodia.publicHost" . }}".
+  `license.existingSecret`). Until the install was licensed once, the AI routes answer
+  "403 license_required" too. The license must be issued for the domain "{{ include "cenodia.publicHost" . }}".
 {{- end }}
 
 Registry
