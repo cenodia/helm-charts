@@ -6,6 +6,7 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 |---|---|
 | [`charts/cenodia`](charts/cenodia) | The gateway (port 8080), the dashboard (port 3000) and, optionally, PostgreSQL, Redis (Valkey) and Keycloak, reachable on one host through an Ingress or a Gateway API `HTTPRoute`. |
 
+- [Start with your two keys](#start-with-your-two-keys)
 - [Prerequisites](#prerequisites)
 - [Quick start](#quick-start)
 - [Getting the registry pull secret](#getting-the-registry-pull-secret)
@@ -19,6 +20,52 @@ Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and G
 - [Upgrades](#upgrades)
 - [Security defaults](#security-defaults)
 - [Development and CI](#development-and-ci)
+
+## Start with your two keys
+
+cenodia runs from two private images, `gateway` and `dashboard`, in Google Artifact Registry
+(`europe-west3-docker.pkg.dev/cenodia/cenodia`). This chart pulls them by default, tagged `v` plus the chart's
+`appVersion`. To install it you need two keys, and **you get both from innFactory AI** with your license:
+
+| Key | What it is | Where it goes |
+|---|---|---|
+| **License key** | `lk_...`, unlocks the dashboard and the admin API | the Secret behind `license.existingSecret` (or `license.key`) |
+| **Google pull key** | a Google service-account key (`key.json`, or the ready-made `cenodia-pull-secret.yaml`) that may pull the two images | the Secret `cenodia-pull`, which the chart uses by default |
+
+Both are in the [innFactory AI Hub](https://hub.innfactory.ai/licenses) under your cenodia license. If you have
+no license yet, ask innFactory AI for one first: without the pull key the cluster cannot pull the images, and
+without the license key the dashboard stays locked.
+
+With both keys at hand:
+
+```bash
+git clone https://github.com/cenodia/helm-charts.git
+cd helm-charts
+kubectl create namespace cenodia
+
+# 1. The Google pull key, so the cluster can pull the images.
+#    Either apply the ready-made Secret from the AI Hub ...
+kubectl apply -n cenodia -f cenodia-pull-secret.yaml
+#    ... or build it from key.json:
+# kubectl create secret docker-registry cenodia-pull -n cenodia \
+#   --docker-server=europe-west3-docker.pkg.dev \
+#   --docker-username=_json_key \
+#   --docker-password="$(cat key.json)"
+
+# 2. The license key, as a Secret (it then stays out of the Helm release history).
+kubectl create secret generic cenodia-license -n cenodia --from-literal=LICENSE_KEY=lk_...
+
+# 3. Install. Both host names must resolve to your ingress.
+helm install cenodia charts/cenodia -n cenodia \
+  --set host=cenodia.example.org \
+  --set keycloak.host=login.example.org \
+  --set license.existingSecret=cenodia-license \
+  --set ingress.enabled=true \
+  --set ingress.className=nginx
+```
+
+The [Quick start](#quick-start) below explains the sign-in that follows, and
+[Getting the registry pull secret](#getting-the-registry-pull-secret) covers fetching and rotating the pull key.
 
 ## Prerequisites
 
@@ -160,7 +207,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `host` | `cenodia.example.com` | Public host of the dashboard and the API. **Set this.** |
 | `publicUrl` | `""` | Full origin override (default `https://<host>`), for example `http://localhost:8080` for a local evaluation. When set it wins: the Ingress, the HTTPRoute, CORS and the realm all use its host. The same holds for `keycloak.publicUrl`. |
 | `image.registry` | `europe-west3-docker.pkg.dev/cenodia/cenodia` | Registry prefix of both images; override for a mirror. |
-| `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`, so `v1.17.2`) | Image tags. |
+| `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`, so `v1.20.0`) | Image tags. |
 | `imagePullSecrets` | `[{name: cenodia-pull}]` | Pull secrets. |
 | `registry.pullSecret.dockerconfigjson` | `""` | Let the chart create the pull secret `cenodia-pull`. |
 | `license.key` / `license.existingSecret` | `""` | The `lk_...` license key (`LICENSE_KEY`). |
@@ -416,7 +463,7 @@ git pull
 helm upgrade cenodia charts/cenodia -n cenodia -f my-values.yaml
 ```
 
-- The chart version and the application version move together for now; the default image tag is `v` plus `appVersion` (`v1.17.2`). Pin another gateway version with `gateway.image.tag` and `dashboard.image.tag` (keep the two equal).
+- The chart version and the application version move together for now; the default image tag is `v` plus `appVersion` (`v1.20.0`). Pin another gateway version with `gateway.image.tag` and `dashboard.image.tag` (keep the two equal).
 - The gateway runs its database migrations at start-up, before it accepts connections. The Deployment rolls out one pod at a time with `maxUnavailable: 0`, and the startup probe allows five minutes, so old pods keep serving while a new one migrates. Read the gateway release notes before a minor upgrade: a stored-data change can set a rollback floor.
 - Generated secrets are reused, so passwords and keys do not change. If one cannot be found on an upgrade, the chart stops instead of generating a new one. That includes `helm diff` and Helmfile on Helm 3 (client-side rendering has no `lookup`): pass `--dry-run=server` or use `existingSecret`, see "Without `lookup`". Enabling `postgresql`, `redis` or `keycloak` for the first time in an upgrade creates a genuinely new Secret; do that with the Secret supplied through `existingSecret`.
 - Changing `keycloak.database.name` or `keycloak.database.username` after the install makes the init container create a new, empty Keycloak database; the old one stays untouched and the realm is imported again.
