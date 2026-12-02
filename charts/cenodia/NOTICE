@@ -1,0 +1,19 @@
+cenodia Helm charts
+Copyright 2026 innFactory AI Consulting GmbH
+
+This repository (the Helm chart, its templates, values, scripts, examples,
+documentation and the Agent Skill) is licensed under the Apache License,
+Version 2.0; see the file LICENSE.
+
+The Apache License covers this repository only. cenodia itself, including the
+`gateway` and `dashboard` images in europe-west3-docker.pkg.dev/cenodia/cenodia
+that this chart deploys, is commercial software by innFactory AI Consulting
+GmbH and is subject to the cenodia license agreement (Lizenzvertrag):
+https://cenodia.io/de/lizenzvertrag/
+cenodia is free for up to 3 users; larger installations need a paid license
+(https://cenodia.io/en/pricing/). The license key and the registry pull key
+come from innFactory AI.
+
+The third-party images the chart can deploy alongside, such as PostgreSQL,
+Valkey, Keycloak and Caddy, are pulled unchanged from their upstream
+registries and remain under their own licenses.
