@@ -1,6 +1,9 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $from := .Values.networkPolicy.allowFrom }}
-{{- /* Gateway: from the ingress controller or gateway. */}}
+{{- $edge := include "cenodia.edgeEnabled" . }}
+{{- /* With the edge proxy (local mode) the public components admit the edge pod, plus allowFrom; an empty allowFrom then means the edge only. */}}
+{{- $restrict := or $from $edge }}
+{{- $edgePeer := include "cenodia.npPeer" (dict "root" . "component" "edge") }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -13,9 +16,14 @@ spec:
       {{- include "cenodia.selectorLabels" (dict "root" . "component" "gateway") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    - {{- if $from }}
+    - {{- if $restrict }}
       from:
-        {{- toYaml $from | nindent 8 }}
+        {{- with $from }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if $edge }}
+        {{- $edgePeer | nindent 8 }}
+        {{- end }}
       {{- end }}
       ports:
         - port: 8080
@@ -33,13 +41,41 @@ spec:
       {{- include "cenodia.selectorLabels" (dict "root" . "component" "dashboard") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    - {{- if $from }}
+    - {{- if $restrict }}
       from:
-        {{- toYaml $from | nindent 8 }}
+        {{- with $from }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if $edge }}
+        {{- $edgePeer | nindent 8 }}
+        {{- end }}
       {{- end }}
       ports:
         - port: 3000
           protocol: TCP
+{{- if $edge }}
+---
+# The edge proxy: reached through kubectl port-forward (which no NetworkPolicy sees) or from allowFrom.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cenodia.componentName" (dict "root" . "component" "edge") }}
+  labels:
+    {{- include "cenodia.labels" (dict "root" . "component" "edge") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cenodia.selectorLabels" (dict "root" . "component" "edge") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - {{- with $from }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      ports:
+        - port: 8080
+          protocol: TCP
+{{- end }}
 {{- if .Values.postgresql.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -85,7 +121,7 @@ spec:
 {{- end }}
 {{- if .Values.keycloak.enabled }}
 ---
-# Keycloak: browsers reach it through the ingress, the gateway fetches the signing keys.
+# Keycloak: browsers reach it through the ingress (or the edge proxy), the gateway fetches the signing keys.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -98,9 +134,14 @@ spec:
       {{- include "cenodia.selectorLabels" (dict "root" . "component" "keycloak") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    - {{- if $from }}
+    - {{- if $restrict }}
       from:
-        {{- toYaml $from | nindent 8 }}
+        {{- with $from }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if $edge }}
+        {{- $edgePeer | nindent 8 }}
+        {{- end }}
         {{- include "cenodia.npPeer" (dict "root" . "component" "gateway") | nindent 8 }}
       {{- end }}
       ports:

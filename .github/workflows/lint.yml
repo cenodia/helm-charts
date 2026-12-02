@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false # no token left in .git/config
 
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
@@ -59,6 +61,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
@@ -102,6 +105,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false # no token left in .git/config
 
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
@@ -111,37 +116,40 @@ jobs:
         with:
           cluster_name: cenodia
 
-      - name: Create the pull secret
+      # The README's one command: the registry credential as Docker config JSON, local mode.
+      - name: Write the registry credential file
         env:
           PULL_SECRET: ${{ secrets.CENODIA_PULL_SECRET }}
         run: |
-          kubectl create namespace cenodia
+          set -euo pipefail
           kubectl create secret docker-registry cenodia-pull \
-            --namespace cenodia \
             --docker-server=europe-west3-docker.pkg.dev \
             --docker-username=_json_key \
-            --docker-password="${PULL_SECRET}"
+            --docker-password="${PULL_SECRET}" \
+            --dry-run=client -o jsonpath='{.data.\.dockerconfigjson}' | base64 -d > "${RUNNER_TEMP}/cenodia-pull.json"
 
-      - name: Install the chart
+      - name: Install the chart (local mode)
         run: |
           helm install cenodia charts/cenodia \
-            --namespace cenodia \
-            -f charts/cenodia/ci/smoke-values.yaml \
+            --namespace cenodia --create-namespace \
+            --set-file imageCredentials.dockerconfigjson="${RUNNER_TEMP}/cenodia-pull.json" \
             --wait --timeout 15m
 
-      - name: Check the gateway, the dashboard and Keycloak
+      - name: Check the dashboard, the API and Keycloak on the one origin
         run: |
           set -euo pipefail
-          kubectl -n cenodia port-forward svc/cenodia-gateway 8080:8080 &
-          kubectl -n cenodia port-forward svc/cenodia-dashboard 3000:3000 &
-          kubectl -n cenodia port-forward svc/cenodia-keycloak 8180:8080 &
+          rm -f "${RUNNER_TEMP}/cenodia-pull.json"
+          kubectl -n cenodia port-forward svc/cenodia-edge 8080:8080 &
           sleep 5
-          curl -fsS http://localhost:8080/healthz
-          curl -fsS http://localhost:8080/readyz
-          curl -fsS http://localhost:3000/ -o /dev/null
-          curl -fsS http://localhost:3000/env.js | grep -F '"NEXT_PUBLIC_OIDC_ISSUER": "http://localhost:8180/realms/cenodia"'
-          curl -fsS http://localhost:8180/realms/cenodia/.well-known/openid-configuration \
-            | jq -e '.issuer == "http://localhost:8180/realms/cenodia"'
+          origin=http://cenodia.localhost:8080
+          get() { curl -fsS --resolve cenodia.localhost:8080:127.0.0.1 "$@"; }
+          get "${origin}/" -o /dev/null
+          get "${origin}/env.js" | grep -F '"NEXT_PUBLIC_OIDC_ISSUER": "http://cenodia.localhost:8080/realms/cenodia"'
+          get "${origin}/realms/cenodia/.well-known/openid-configuration" \
+            | jq -e '.issuer == "http://cenodia.localhost:8080/realms/cenodia"'
+          # The gateway answers through the edge and wants a token.
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --resolve cenodia.localhost:8080:127.0.0.1 "${origin}/api/v1/admin/license")"
+          test "${code}" = 401
 
       - name: Dump the namespace on failure
         if: failure()

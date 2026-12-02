@@ -1,155 +1,265 @@
+<p align="center">
+  <a href="https://cenodia.io/en/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/cenodia-logo-on-dark.svg">
+      <img src=".github/assets/cenodia-logo.svg" alt="cenodia" width="320">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://cenodia.io/en/">Website</a> ·
+  <a href="https://docs.cenodia.io/">Documentation</a> ·
+  <a href="https://cenodia.io/en/pricing/">Pricing</a> ·
+  <a href="https://cenodia.io/de/lizenzvertrag/">License agreement</a> ·
+  <a href="https://cenodia.io/en/managed/">Managed service</a>
+</p>
+
 # cenodia Helm charts
 
-Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and Gemini compatible proxy with tenant-scoped budgets, guardrails, routing, an MCP proxy and a dashboard. The charts in this repository deploy cenodia onto any Kubernetes cluster.
+Helm charts for cenodia, a self-hostable LLM gateway: an OpenAI, Anthropic and Gemini compatible proxy with tenant-scoped budgets, guardrails, routing, an MCP proxy and a dashboard. The chart starts on a local cluster with one command and moves to production in the cloud of your choice by swapping components through values.
 
 | Chart | What it deploys |
 |---|---|
-| [`charts/cenodia`](charts/cenodia) | The gateway (port 8080), the dashboard (port 3000) and, optionally, PostgreSQL, Redis (Valkey) and Keycloak, reachable on one host through an Ingress or a Gateway API `HTTPRoute`. |
+| [`charts/cenodia`](charts/cenodia) | The gateway (port 8080), the dashboard (port 3000) and, optionally, PostgreSQL, Redis (Valkey) and Keycloak. Locally they share one origin behind a small edge proxy; in production they sit on your host behind an Ingress or a Gateway API `HTTPRoute`. |
 
-- [Prerequisites](#prerequisites)
-- [Quick start](#quick-start)
-- [Getting the registry pull secret](#getting-the-registry-pull-secret)
+- [Your two keys from innFactory AI](#your-two-keys-from-innfactory-ai)
+- [Quick start on your machine](#quick-start-on-your-machine)
+- [Registry credentials](#registry-credentials)
+- [Local mode](#local-mode)
+- [The license](#the-license)
+- [The first administrator](#the-first-administrator)
+- [Production install](#production-install)
+- [Swap a component](#swap-a-component)
 - [How the pieces fit together](#how-the-pieces-fit-together)
 - [Values reference](#values-reference)
+- [Gateway settings (environment variables)](#gateway-settings)
 - [Database](#database)
-- [Sign-in: bundled Keycloak, your own OIDC, Microsoft Entra](#sign-in)
+- [Sign-in: bundled Keycloak, your own OIDC, Microsoft Entra, and moving between them](#sign-in)
 - [Redis](#redis)
 - [Exposing cenodia](#exposing-cenodia)
 - [Secrets and backups](#secrets-and-backups)
 - [Upgrades](#upgrades)
 - [Security defaults](#security-defaults)
+- [Troubleshooting](#troubleshooting)
+- [Claude skill](#claude-skill)
 - [Development and CI](#development-and-ci)
+- [License](#license)
+- [Managed service](#managed-service)
+- [Credits](#credits)
 
-## Prerequisites
+## Your two keys from innFactory AI
 
-- Kubernetes 1.27 or newer, and Helm 3 (tested with 3.18) or Helm 4.
-- A cenodia **license** (the `lk_...` key) and the **registry pull credential** for the private images. Both come from the AI Hub, see [Getting the registry pull secret](#getting-the-registry-pull-secret).
-- An ingress controller or a Gateway API implementation, and two DNS names pointing at it: one for cenodia (`host`) and one for Keycloak (`keycloak.host`). cert-manager is optional but recommended for TLS.
-- A default StorageClass, or `postgresql.persistence.storageClass`, when you use the bundled PostgreSQL.
-- Outbound access from the cluster to the LLM providers you want to use.
+The chart is public; the cenodia images it starts (`gateway` and `dashboard` in Google Artifact Registry,
+`europe-west3-docker.pkg.dev/cenodia/cenodia`) are not. To run them you need two keys, and **you get both from
+innFactory AI** with your license, the free license for up to 3 users included:
 
-## Quick start
+| Key | What it is | How the chart takes it |
+|---|---|---|
+| **Google pull key** | a Google service-account key (`key.json`, or the ready-made `cenodia-pull-secret.yaml`) that may pull the two images | `--set-file imageCredentials.dockerconfigjson=cenodia-pull.json`, see [Registry credentials](#registry-credentials) |
+| **License key** | `lk_...`, issued for the domain cenodia runs on (`cenodia.localhost` on your machine) | `--set license.key=lk_...`, or a Secret with `license.existingSecret`, see [The license](#the-license) |
 
-```bash
-git clone https://github.com/cenodia/helm-charts.git
-cd helm-charts
+Both are in the [innFactory AI Hub](https://hub.innfactory.ai/licenses) under your cenodia license. Without the
+pull key the pods stay in `ImagePullBackOff`; without the license key the dashboard stays locked and AI traffic is
+refused (`403 license_required`). The step-by-step guide is [QUICKSTART.md](QUICKSTART.md).
 
-kubectl create namespace cenodia
+## Quick start on your machine
 
-# 1. The registry pull secret (see the next section).
-kubectl apply -n cenodia -f cenodia-pull-secret.yaml
-
-# 2. Install. Both host names must resolve to your ingress.
-helm install cenodia charts/cenodia -n cenodia \
-  --set host=cenodia.example.org \
-  --set keycloak.host=login.example.org \
-  --set license.key=lk_... \
-  --set ingress.enabled=true \
-  --set ingress.className=nginx \
-  --set 'ingress.annotations.cert-manager\.io/cluster-issuer=letsencrypt'
-```
-
-Prefer `license.existingSecret` (a Secret with the key `LICENSE_KEY`) over `--set license.key`, which stores the key in the Helm release history. The notes printed by `helm install` show the URLs and the commands that read the generated passwords. In short:
+You need a local Kubernetes cluster (kind, minikube, k3d or Docker Desktop) with about 1 GiB of memory to spare, Helm 3.8 or newer (or Helm 4), kubectl, and the registry credential file `cenodia-pull.json` from the AI Hub (see [Registry credentials](#registry-credentials)). A license is optional at this point.
 
 ```bash
-# Sign in to the dashboard as user "owner" with this password
-kubectl -n cenodia get secret cenodia-keycloak -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
-# Keycloak admin console (user "admin"); it is not published, see "Bundled Keycloak"
-kubectl -n cenodia get secret cenodia-keycloak -o jsonpath='{.data.admin-password}' | base64 -d; echo
+helm install cenodia oci://ghcr.io/cenodia/charts/cenodia \
+  --set-file imageCredentials.dockerconfigjson=cenodia-pull.json
 ```
 
-The initial password is temporary: Keycloak asks you to choose a new one (at least 12 characters) at the first sign-in.
+Add `--set license.key=lk_...` to be licensed from the first start; the license must be issued for the domain `cenodia.localhost`. Add `--set local.demoUsers.enabled=true` for two demo accounts (`admin` / `adminpass`, `user` / `userpass`), `--version <chart version>` to pin a version, and `-n <namespace> --create-namespace` for another namespace. `helm install` goes to the cluster of your current kubectl context: check it with `kubectl config current-context` first, or name it with `--kube-context`.
 
-Resource names are `<release>-cenodia-<component>`; when the release name already contains `cenodia`, as here, it is `<release>-<component>`. `helm get notes cenodia -n cenodia` prints the exact commands for your release.
+**[QUICKSTART.md](QUICKSTART.md)** walks through the whole way on a fresh kind cluster, from the cluster to a first answer from a model, including a model server on your own machine.
 
-**Then back up the encryption key**, see [Secrets and backups](#secrets-and-backups).
+The install notes print the next steps:
 
-Without a valid license the dashboard and the admin API answer `403 license_locked`; AI traffic is never refused. Set `license.key` (or `license.existingSecret`), or enter the key on the lock screen after signing in.
-
-For an evaluation without TLS or DNS, `ci/smoke-values.yaml` shows the values for a plain http install reached through `kubectl port-forward` (`gateway.environment=dev`, `publicUrl=http://localhost:8080`).
-
-## Getting the registry pull secret
-
-The images (`gateway` and `dashboard` in `europe-west3-docker.pkg.dev/cenodia/cenodia`) are private. Every licensed customer gets their own pull credential from the innFactory AI Hub.
-
-**In the portal**
-
-1. Open <https://hub.innfactory.ai/licenses> and open the cenodia / AI Gateway license.
-2. Go to the section **Registry access** (German UI: *Registry-Zugang*) and press **Get pull secret** (*Pull-Secret abrufen*).
-3. The portal downloads one of two files:
-   - `cenodia-pull-secret.yaml`: a Secret named `cenodia-pull` of type `kubernetes.io/dockerconfigjson`. Apply it:
-
-     ```bash
-     kubectl apply -n <ns> -f cenodia-pull-secret.yaml
-     ```
-
-   - `key.json`: the raw service-account key. Create the Secret yourself:
-
-     ```bash
-     kubectl create secret docker-registry cenodia-pull \
-       --docker-server=europe-west3-docker.pkg.dev \
-       --docker-username=_json_key \
-       --docker-password="$(cat key.json)" \
-       -n <ns>
-     ```
-
-The chart's default `imagePullSecrets` is `[{name: cenodia-pull}]`, so no further configuration is needed.
-
-**Through the API**
-
-```
-POST https://hub.innfactory.ai/api/v1/customer/licenses/{license_id}/registry-secret
+```bash
+# 1. Forward the port and keep the command running
+kubectl port-forward svc/cenodia-edge 8080:8080
+# 2. The temporary password of the user "owner"
+kubectl get secret cenodia-keycloak -o jsonpath='{.data.initial-user-password}' | base64 -d; echo
 ```
 
-The response is shown **exactly once**:
+3. Open <http://cenodia.localhost:8080> in Chrome, Firefox or Edge, press **Continue with company account**, sign in as `owner` and choose a new password (at least 12 characters). Use exactly this address: sign-in works only there, and a page opened on `localhost:8080` is redirected to it.
+4. Without a license you see the lock screen. Press **Enter license** and paste the key (see [The license](#the-license)).
 
-```json
-{
-  "data": {
-    "key_id": "...",
-    "created_at": "...",
-    "registry": "europe-west3-docker.pkg.dev",
-    "repository": "cenodia/cenodia",
-    "username": "_json_key",
-    "key_json": "...",
-    "docker_config_json": "..."
-  }
-}
+Resource names are `<release>-cenodia-<component>`; when the release name already contains `cenodia`, as here, it is `<release>-<component>`. `helm get notes cenodia` prints the exact commands for your release. Then **back up the encryption key**, see [Secrets and backups](#secrets-and-backups).
+
+## Registry credentials
+
+The chart is public; the images (`gateway` and `dashboard` in `europe-west3-docker.pkg.dev/cenodia/cenodia`) are private. Every license, the free license for up to 3 users included, gets its own pull credential from the innFactory AI Hub.
+
+**In the portal.** Open <https://hub.innfactory.ai/licenses>, open the cenodia license, go to **Registry access** (German UI: *Registry-Zugang*) and press **Get pull secret** (*Pull-Secret abrufen*). The portal downloads `cenodia-pull-secret.yaml` (a Secret named `cenodia-pull` of type `kubernetes.io/dockerconfigjson`) or `key.json` (the raw service-account key). Turn `key.json` into the Docker config file `cenodia-pull.json`; this needs no cluster:
+
+```bash
+kubectl create secret docker-registry cenodia-pull \
+  --docker-server=europe-west3-docker.pkg.dev --docker-username=_json_key \
+  --docker-password="$(cat key.json)" --dry-run=client \
+  -o jsonpath='{.data.\.dockerconfigjson}' | base64 -d > cenodia-pull.json
 ```
 
-**Rotation.** Every fetch rotates the credential: a new key is created and the previous one is deleted immediately, so a license has at most one valid key. Update the Secret in the cluster right after you fetch. A customer can fetch at most 10 times per license per day.
+**Through the API.** `POST https://hub.innfactory.ai/api/v1/customer/licenses/{license_id}/registry-secret` answers **once** with `registry`, `repository`, `username` (`_json_key`), `key_json` and `docker_config_json`; the last one is the content of `cenodia-pull.json` (the chart takes raw JSON or base64).
 
-**Eligibility.** Only portal-managed licenses that are not air-gapped get registry access. When a license is suspended or expires, the credential is disabled and pulls fail. Running pods keep running, but a new node cannot pull the images until the license is valid again (or the images are already cached on the node).
-
-**Other ways to hand the secret to the chart**
+**Handing it to the chart.** The chart refuses to render with none of these, and against a live cluster it also stops when a named Secret does not exist.
 
 | Values | Effect |
 |---|---|
-| (default) | Uses the Secret `cenodia-pull` that you applied. |
-| `imagePullSecrets=[{name: my-secret}]` | Uses a Secret with another name. Every pod of the release (also PostgreSQL, Redis and Keycloak, in case you mirror them behind the same registry) uses the list. |
-| `registry.pullSecret.dockerconfigjson=<json or base64>` | The chart creates a Secret from the value and adds it to the list. Its name is `registry.pullSecret.name`, `cenodia-pull` by default so that it matches the file the portal downloads. Off by default; prefer applying the portal's file so the credential stays out of your Helm values and release history. |
+| `--set-file imageCredentials.dockerconfigjson=cenodia-pull.json` | The chart creates the Secret `imageCredentials.name` (`cenodia-pull`) and uses it. The credential lands in the Helm release history. |
+| `imagePullSecrets: [{name: cenodia-pull}]` | Uses a Secret you created, for example with `kubectl apply -f cenodia-pull-secret.yaml`. Keeps the credential out of Helm; the choice for production. |
+| `image.registry: registry.internal.example/cenodia` | A mirror (air-gapped installs): the chart pulls `<registry>/gateway:<tag>` and `<registry>/dashboard:<tag>`; add `imagePullSecrets` if the mirror needs them. |
 
-**Air-gapped installs** mirror the images into their own registry and point the chart at it with `image.registry=registry.internal.example/cenodia` (the chart then pulls `<registry>/gateway:<tag>` and `<registry>/dashboard:<tag>`), plus the matching `imagePullSecrets` if that registry needs them. Air-gapped licenses can use `LICENSE_FILE` (mount the file with `gateway.extraVolumes`, `gateway.extraVolumeMounts` and set `LICENSE_FILE` in `gateway.env`).
+Every pod of the release uses the list, so a mirror behind the same credential also serves PostgreSQL, Redis, Keycloak and the edge proxy.
+
+**Rotation and eligibility.** Every fetch rotates the credential: a new key is created and the previous one is deleted at once, so update the Secret (or run `helm upgrade` with the new file) right after a fetch. A license allows 10 fetches per day. Portal-managed licenses that are not air-gapped get registry access. While a license is suspended or expired the credential is disabled: running pods keep running, but a new node cannot pull. Air-gapped licenses use a mirror and `LICENSE_FILE` (mount it with `gateway.extraVolumes` and `gateway.extraVolumeMounts`, set `LICENSE_FILE` in `gateway.env`).
+
+## Local mode
+
+A host `localhost` or `*.localhost`, the default `cenodia.localhost`, is local mode. Browsers treat such a host as a secure context over plain http and never resolve it off the machine, so the chart runs without TLS there and only there:
+
+- The public address is `http://<host>:<local.port>`, by default <http://cenodia.localhost:8080>.
+- `gateway.environment: auto` derives `ENVIRONMENT=dev`. That lifts the gateway's https check on the CORS origin. It is not a sign-in bypass: people still sign in, and the release images have no such mode.
+- A model server on your machine (LM Studio, Ollama) can be a provider over plain http, but only by IP address: the gateway accepts `http://` for loopback and private addresses and refuses it for a host name such as `host.docker.internal`. [QUICKSTART.md](QUICKSTART.md#5-connect-a-model) shows how to find the address. MCP servers and APIs for the API proxy on a private or cluster address need `gateway.env.GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM=true`; `ENVIRONMENT=dev` alone does not allow them.
+- Keycloak shares the origin: `/realms` and `/resources` go to Keycloak, the admin console stays unpublished.
+- A small edge proxy (Caddy, pinned by digest, behind a ClusterIP Service) serves the dashboard, the API and Keycloak on that one origin. Nothing is published outside the cluster; you reach it with the one `kubectl port-forward`, and the NetworkPolicy admits only the edge proxy to the other components.
+- The port-forward also answers on `localhost` and `127.0.0.1`. The API works there (for clients that cannot resolve `*.localhost`), but sign-in does not, so the edge proxy redirects dashboard pages opened on those names to the public address.
+- `local.demoUsers.enabled=true` adds two demo accounts to the realm: `admin` / `adminpass` (Owner) and `user` / `userpass` (Member), with no forced password change. Their passwords are public, so they exist in local mode only: the chart refuses the value on a real host. They are imported with the realm on Keycloak's first start, so set the value at the install. If you later move the same release to a real host, delete both users in the Keycloak console first.
+- `resourcesPreset: auto` picks small requests: about 0.95 GiB of memory and 0.26 CPU in total.
+
+Keep the port. The realm is imported on Keycloak's first start, and its redirect URIs and the token issuer carry `local.port`; a browser on another port ends at Keycloak's "Invalid parameter: redirect_uri". For another port install with `--set local.port=9090` and forward `9090:8080`.
+
+Local mode is for a workstation. It runs a development gateway over plain http, so the chart refuses a LoadBalancer or NodePort Service, an Ingress and an HTTPRoute there; for anything other people reach, set a real host, see [Production install](#production-install). `networkPolicy.allowFrom` keeps its meaning: empty admits only the edge proxy to the other components, while the edge proxy itself admits any pod (the port-forward passes no NetworkPolicy).
+
+The sign-in was tested in Chromium. Firefox treats `*.localhost` the same way by specification (not tested here); Safari is not verified. On any other host the chart refuses `http://` addresses and a development `ENVIRONMENT`, and in local mode it refuses `gateway.environment=prod` with an http address, where the gateway would not start.
+
+## The license
+
+The license is bound to one or more domains, and the gateway checks the host of its public address against them. `host` (or, when set, `publicUrl`) must equal a licensed domain exactly; for local mode request a license for `cenodia.localhost`. A wildcard (`*.ai.example.org`) matches only if the license was issued with it, and then only one label in front. `*.localhost` works as a licensed domain; from cenodia 1.18 an online license may also list `localhost` or an IP address (exact match, for tests on one machine). On any other host the dashboard and the admin API stay locked.
+
+The gateway reports its host to the AI Hub at every activation, and the license server binds the online license to that host; it does not refuse for the host. The gateway itself checks the host of `GATEWAY_BASE_URL` against the domains in the license and reports `domain_mismatch` when they differ, for example after a host change with an offline license file, or with an older license server. It then re-checks every 6 hours by default (the Hub may set 1 to 24 hours). A pod that has not loaded the license state 15 minutes after it started (for example the database was unreachable) answers the AI routes with `503 license_state_unavailable` until a read succeeds.
+
+Three ways to install it:
+
+- **On the lock screen.** The first administrator signs in, presses **Enter license** and pastes the key. The gateway activates it with the AI Hub and keeps it in its database.
+- **`license.existingSecret`**: a Secret with the key `LICENSE_KEY`, the choice for production and GitOps.
+- **`license.key`**: quick, but the key lands in the Helm release history.
+
+Without a valid license the dashboard and the admin API answer `403 license_locked`. From cenodia 1.18 an installation that was never licensed also answers `403 license_required` on the AI routes; one that was licensed before keeps serving AI traffic when its license lapses. A license caps the users (the free license at 3): a further person who signs in waits with `403 waiting_for_seat` until an administrator activates them on a free seat.
+
+## The first administrator
+
+Your first person must become **Owner**, otherwise nobody can open the license page or the admin area.
+
+- **Bundled Keycloak:** the user `owner` (`keycloak.initialUser`) is in the group `/cenodia-owners`; its temporary password is in the Keycloak Secret (see the quick start).
+- **Your own OIDC provider or Microsoft Entra:** map at least one group to `OWNER` in `roleGroups` **before the first sign-in**, and put yourself in it. A person who signs in first with no mapped group becomes a Member.
+- **People who only use cenodia.** A Member sees their usage but can neither create an API key nor open the Playground. The role for that is Developer, which the gateway keeps switched off by default: a `roleGroups.DEVELOPER` entry switches it on (the chart sets `DEVELOPER_ROLE_ENABLED=true`), and people in that group get their own keys and the Playground without any administration rights. With the bundled Keycloak, create a group for them in the Keycloak console and name it in `roleGroups.DEVELOPER`.
+
+  ```yaml
+  roleGroups:
+    OWNER: /cenodia-owners           # OIDC: the token's group value; Entra: the group's object id
+  ```
+
+- **Break-glass administrator key.** If nobody can sign in, an admin API key reaches the admin API, for example to enter the license. Keep it in a Secret you create and reference it; the chart never takes the value itself:
+
+  ```bash
+  kubectl create secret generic cenodia-breakglass -n cenodia \
+    --from-literal=GATEWAY_ADMIN_API_KEY="$(openssl rand -hex 32)"
+  ```
+
+  ```yaml
+  gateway:
+    adminApiKey:
+      existingSecret: cenodia-breakglass   # key GATEWAY_ADMIN_API_KEY (gateway.adminApiKey.key)
+  ```
+
+  Send it as `Authorization: Bearer <key>`. Remove the value and delete the Secret after use, and rotate the key if it was ever shown.
+
+## Production install
+
+Production sets a real host, the domain of your license, and swaps bundled pieces for your own ([Swap a component](#swap-a-component)). A real host switches local mode off: https, `ENVIRONMENT=prod`, Keycloak on its own host, production resources. The smallest production install, with the bundled PostgreSQL and Keycloak:
+
+```bash
+kubectl create namespace cenodia
+kubectl create secret generic cenodia-pull -n cenodia \
+  --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson=cenodia-pull.json
+kubectl create secret generic cenodia-license -n cenodia --from-literal=LICENSE_KEY=lk_...
+```
+
+<!-- rendered in CI: charts/cenodia/ci/production-values.yaml -->
+```yaml
+host: ai.example.org
+keycloak:
+  host: login.ai.example.org
+license:
+  existingSecret: cenodia-license
+imagePullSecrets:
+  - name: cenodia-pull
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+```
+
+```bash
+helm install cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.yaml
+```
+
+Both host names must resolve to your ingress controller. The notes printed by `helm install` show the URLs and the commands that read the generated passwords; sign in as `owner` on `https://ai.example.org`.
+
+## Swap a component
+
+Every bundled piece can be replaced through values. Start by setting a real `host`: that switches local mode off, as described above. Four complete examples, each rendered and validated in CI:
+
+| Example | Exposure | Database | Redis | Sign-in |
+|---|---|---|---|---|
+| [GKE](examples/gke-values.yaml) | Gateway API (global external Application Load Balancer) | Cloud SQL through the Cloud SQL Auth Proxy sidecar | Memorystore | bundled Keycloak |
+| [EKS](examples/eks-values.yaml) | AWS Load Balancer Controller (ALB, ACM) | RDS for PostgreSQL, verified TLS | ElastiCache, `rediss://` | Amazon Cognito |
+| [AKS](examples/aks-values.yaml) | Application Gateway for Containers (Gateway API) | Azure Database for PostgreSQL flexible server, verified TLS | bundled Valkey | Microsoft Entra ID |
+| [STACKIT](examples/stackit-values.yaml) | Traefik and cert-manager | PostgreSQL Flex over TLS | bundled Valkey | bundled Keycloak |
+
+Each file lists, in its header, what you create outside the chart (Secrets, the load balancer, cloud identities). Install with `-f <file>`; database and Redis TLS need cenodia 1.18 or later.
+
+| Component | Bundled | Replace with | You provide |
+|---|---|---|---|
+| Host and exposure | `cenodia.localhost` over http through the edge proxy | `host`, plus `ingress.*` or `httpRoute.*` | DNS, an ingress controller or Gateway API implementation, a certificate |
+| Database | PostgreSQL StatefulSet | `postgresql.enabled=false`, `externalDatabase.*`, `keycloak.database.*` | the databases `cenodia` and `keycloak` with their users |
+| Redis | none (limits per pod); `redis.enabled` adds a small Valkey | `REDIS_URL` from a Secret in `gateway.extraEnv`, and `externalRedis.sslRootCert` for a private CA | a Redis endpoint, its CA Secret if the CA is private |
+| Sign-in | Keycloak with the `cenodia` realm | `keycloak.enabled=false` plus `oidc.*` or `entra.*`, and `roleGroups.OWNER` | an OIDC client or Entra app registrations |
+| License | entered on the lock screen | `license.existingSecret` | the `lk_...` key for your host |
+| Images | the private registry with your pull credential | `imagePullSecrets` (an existing Secret), or `image.registry` for a mirror | the credential, or a mirror |
+| Generated secrets | created once and kept | `existingSecret` of each component | your own Secrets (GitOps, see [Without `lookup`](#without-lookup-argo-cd-flux-helm-template)) |
+
+**Exposure.** ingress-nginx is retired upstream; use a maintained controller (Traefik, your cloud's load balancer controller) or a Gateway API implementation. Answers stream for minutes and request bodies reach 128 MiB, so give the load balancer an idle or read timeout of about an hour, a body limit of at least 128 MiB, and no response buffering. Health checks that a cloud load balancer sends to the pods: the gateway `/readyz` (or `/healthz`), the dashboard `/`, Keycloak `/realms/cenodia`. A load balancer that is not a pod (ALB in IP mode, Application Gateway for Containers, the GKE load balancer) reaches the pods from its own address range: list it as an `ipBlock` in `networkPolicy.allowFrom`, as the examples do.
+
+**Database.** `externalDatabase.sslMode` (`require`, `verify-ca`, `verify-full`) is appended to `DATABASE_URL`; all three mean verified TLS in the gateway (chain and host name), against `externalDatabase.sslRootCert` (a Secret with your CA bundle, mounted read-only) or else the system roots. `verify-ca` and `verify-full` require `sslRootCert`. On `require` too, a server with a self-signed or private-CA certificate needs it (the gateway checks the chain and host name even there, stricter than libpq). Keycloak's database has its own `keycloak.database.sslMode` and `sslRootCert`; for Keycloak `require` encrypts without verifying, so use `verify-full`. With a database proxy such as the Cloud SQL Auth Proxy, run it as a native sidecar in `gateway.extraInitContainers` and `keycloak.extraInitContainers` (`restartPolicy: Always`, Kubernetes 1.29+), give the pods a ServiceAccount bound to the cloud identity (`serviceAccountName`), and point the hosts at `127.0.0.1` without `sslMode`.
+
+**Redis.** Set `REDIS_URL` from a Secret (`redis://` or, from cenodia 1.18, `rediss://` for TLS). A gateway that cannot use the configured Redis only logs a warning and falls back to limits per pod, so check the gateway log after a change. A managed Redis whose server certificate comes from a private CA (GCP Memorystore signs per instance) needs that CA, like the database: `externalRedis.sslRootCert.existingSecret` names a Secret with the PEM bundle (key `externalRedis.sslRootCert.key`, default `ca.crt`), mounted read-only and passed as `REDIS_SSL_ROOT_CERT`; the bundle is added to the system roots, and a gateway that cannot read it refuses to start. It needs a `rediss://` URL: the chart refuses it with a `redis://` URL it can see (a URL from a Secret cannot be checked, and the gateway ignores the CA with a warning there). ElastiCache and Azure Cache for Redis chain to public roots and need none.
+
+**Sign-in.** With your own provider, map a group to `OWNER` before the first sign-in, see [The first administrator](#the-first-administrator).
 
 ## How the pieces fit together
 
 ```
-                 https://<host>                          https://<keycloak.host>
-                      |                                          |
-              Ingress / HTTPRoute --------------------------------+
-   /api /v1 /v1beta /mcp /proxy /integrations        everything else        (/)
-   /.well-known/{oauth-protected-resource,
-     oauth-authorization-server, mcp-client,
-     openid-configuration, jwks.json}
-          |                                  |                      |
-       gateway :8080                    dashboard :3000         keycloak :8080
-          |        \                                                |
-     PostgreSQL     Valkey/Redis (optional)                   PostgreSQL (own database)
+  local mode (host *.localhost)                  real host
+  kubectl port-forward svc/<release>-edge        Ingress / HTTPRoute, TLS
+        |                                         |                         |
+   edge :8080  http://cenodia.localhost:8080     https://<host>            https://<keycloak.host>
+     /api /v1 /v1beta /mcp ...  -> gateway         /api /v1 ... -> gateway   /realms /resources
+     /realms /resources         -> keycloak        everything else          -> keycloak
+     everything else            -> dashboard         -> dashboard
+
+  gateway :8080 -> PostgreSQL (bundled or yours), Redis (optional)
+  keycloak :8080 -> PostgreSQL (its own database)
 ```
 
-- **Dashboard runtime configuration.** The dashboard image is generic. Its entrypoint writes `public/env.js` from the pod environment when the container starts, so the API address and the sign-in settings are runtime values, not build-time values. The chart sets `NEXT_PUBLIC_API_URL` to the public origin and the `NEXT_PUBLIC_OIDC_*` (or `NEXT_PUBLIC_ENTRA_*`) variables from your values. Because the entrypoint writes into `public/`, the chart copies that directory into an `emptyDir` with an init container, which keeps the root filesystem read-only.
-- **One host.** The browser calls the API on the same origin as the dashboard, so no CORS is involved in normal use. `CORS_ORIGIN`, `GATEWAY_BASE_URL` and `GATEWAY_DASHBOARD_URL` come from `publicUrl` (default `https://<host>`).
-- **Keycloak** has its own host because a Keycloak client puts its public URL into every token and redirect, and path-based hosting needs extra Keycloak configuration. The gateway reads Keycloak's signing keys over the in-cluster service (`OIDC_JWKS_URL`), so it never needs to resolve the public name.
+- **One origin.** The browser calls the API on the dashboard's origin, so no CORS is involved in normal use. `CORS_ORIGIN`, `GATEWAY_BASE_URL` and `GATEWAY_DASHBOARD_URL` come from `publicUrl`.
+- **Dashboard runtime configuration.** The dashboard image is generic: its entrypoint writes `public/env.js` from the pod environment at start, so the API address and the sign-in settings are runtime values. The chart copies `public/` into an `emptyDir` with an init container, which keeps the root filesystem read-only.
+- **Keycloak** puts its public URL into every token and redirect. On a real host it has its own host; in local mode it shares the origin. The gateway reads Keycloak's signing keys over the in-cluster Service (`OIDC_JWKS_URL`) and only compares the token's issuer with `OIDC_ISSUER`, so it never needs to resolve the public name.
 
 ## Values reference
 
@@ -157,36 +267,79 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 
 | Key | Default | Meaning |
 |---|---|---|
-| `host` | `cenodia.example.com` | Public host of the dashboard and the API. **Set this.** |
-| `publicUrl` | `""` | Full origin override (default `https://<host>`), for example `http://localhost:8080` for a local evaluation. When set it wins: the Ingress, the HTTPRoute, CORS and the realm all use its host. The same holds for `keycloak.publicUrl`. |
+| `host` | `cenodia.localhost` | Public host of the dashboard and the API; the domain of your license. `localhost` or `*.localhost` is local mode. |
+| `publicUrl` | `""` | Full origin override (default `https://<host>`, in local mode `http://<host>:<local.port>`). When set, the Ingress, the HTTPRoute, CORS and the realm use its host. The same holds for `keycloak.publicUrl`. |
+| `local.port` | `8080` | The browser's port in local mode. |
+| `local.demoUsers.enabled` | `false` | Demo accounts `admin` / `adminpass` (Owner) and `user` / `userpass` (Member) in the bundled Keycloak. Local mode only; refused on a real host. |
+| `local.edge.image.*` | Caddy `2.11.9-alpine` by digest | The edge proxy of local mode. |
+| `resourcesPreset` | `auto` | `small` in local mode, `standard` on a real host; a component's own `resources` win. |
 | `image.registry` | `europe-west3-docker.pkg.dev/cenodia/cenodia` | Registry prefix of both images; override for a mirror. |
-| `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`, so `v1.17.2`) | Image tags. |
-| `imagePullSecrets` | `[{name: cenodia-pull}]` | Pull secrets. |
-| `registry.pullSecret.dockerconfigjson` | `""` | Let the chart create the pull secret `cenodia-pull`. |
+| `gateway.image.tag`, `dashboard.image.tag` | `""` (`v` + chart `appVersion`) | Image tags. |
+| `imageCredentials.dockerconfigjson` | `""` | The registry credential (`--set-file`); the chart creates the pull secret `cenodia-pull`. |
+| `imagePullSecrets` | `[]` | Existing pull secrets. The chart refuses to render with neither this nor `imageCredentials`. |
 | `license.key` / `license.existingSecret` | `""` | The `lk_...` license key (`LICENSE_KEY`). |
-| `gateway.environment` | `prod` | `ENVIRONMENT`. Production requires an https `publicUrl`; use `dev` only for an http evaluation. |
-| `gateway.replicaCount` | `1` | Above 1, also enable Redis. |
+| `gateway.environment` | `auto` | `ENVIRONMENT`: `dev` in local mode, `prod` on a real host. A development value is refused on a real host. |
+| `gateway.replicaCount` | `1` | Above 1, also configure Redis. |
+| `gateway.adminApiKey.existingSecret` | `""` | Break-glass `GATEWAY_ADMIN_API_KEY` from a Secret. |
 | `gateway.existingSecret` | `""` | Secret with `API_KEY_PEPPER` and `CREDENTIAL_ENCRYPTION_KEY`; empty means the chart generates and keeps them. |
-| `gateway.env`, `gateway.extraEnv`, `gateway.extraEnvFrom` | empty | Any other gateway variable (map, EnvVar list, envFrom). |
+| `gateway.env`, `gateway.extraEnv`, `gateway.extraEnvFrom` | empty | Any other gateway variable (map, EnvVar list, envFrom), see [Gateway settings](#gateway-settings). |
+| `gateway.extraContainers`, `gateway.extraInitContainers`, `gateway.serviceAccountName` | empty | Sidecars (for example a database proxy) and an existing ServiceAccount. Keycloak has the same three. |
 | `gateway.allowProviderRegistrationInUi` | `true` | Lets admins add providers in the dashboard. |
 | `gateway.pdb.enabled`, `gateway.autoscaling.enabled` | `false` | PodDisruptionBudget and HorizontalPodAutoscaler. |
 | `dashboard.*` | | The same shape: `replicaCount`, `resources`, `pdb`, `extraEnv`, ... |
 | `postgresql.enabled` | `true` | Bundled PostgreSQL 17 (StatefulSet, 8 Gi volume). |
-| `postgresql.persistence.size`, `.storageClass` | `8Gi`, `""` | Volume of the bundled PostgreSQL. |
-| `externalDatabase.*` | | Your own PostgreSQL when `postgresql.enabled=false`. |
+| `externalDatabase.*` | | Your own PostgreSQL when `postgresql.enabled=false`, with `sslMode` and `sslRootCert` for TLS. |
+| `externalRedis.sslRootCert.*` | | CA bundle Secret (`existingSecret`, `key`) for an external `rediss://` Redis with a private CA; sets `REDIS_SSL_ROOT_CERT`. |
 | `redis.enabled` | `false` | Bundled cache-only Valkey (Redis protocol) with a generated password; sets `REDIS_URL`. |
 | `keycloak.enabled` | `true` | Bundled Keycloak with the cenodia realm. |
-| `keycloak.host` | `keycloak.example.com` | Public host of Keycloak. **Set this** when Keycloak is on. |
+| `keycloak.host` | `""` | Public host of Keycloak; required on a real host, empty in local mode (shared origin). |
+| `keycloak.cache` | `local` | `KC_CACHE`; one replica needs no cluster discovery. |
+| `keycloak.database.*` | | Keycloak's own database when `postgresql.enabled=false`, with `sslMode` and `sslRootCert`. |
 | `keycloak.exposeAdminConsole` | `false` | Publish only `/realms` and `/resources`; the admin console stays behind `kubectl port-forward`. |
 | `keycloak.initialUser.*` | enabled, user `owner` | First user in the realm, role Owner. |
-| `oidc.*`, `entra.*`, `roleGroups` | empty | Your own identity provider when Keycloak is off. |
-| `ingress.enabled`, `ingress.className`, `ingress.annotations`, `ingress.tls.*` | `false`, ... | Ingress for both hosts. |
-| `httpRoute.enabled`, `httpRoute.parentRefs`, `httpRoute.requestTimeout` | `false`, ... | Gateway API alternative. |
+| `oidc.*`, `entra.*`, `roleGroups` | empty | Your own identity provider when Keycloak is off. Entra needs `entra.tenantId` and `entra.clientId` (one app registration). |
+| `ingress.*`, `httpRoute.*` | off | Exposure on a real host (refused in local mode). |
 | `exposure.gatewayPaths`, `exposure.extraGatewayPaths` | see below | Paths sent to the gateway. |
 | `networkPolicy.enabled`, `networkPolicy.allowFrom` | `true`, `[]` | Ingress NetworkPolicies (needs a CNI that enforces them). |
 | `metrics.apiKey` / `metrics.existingSecret` | `""` | Sets `METRICS_API_KEY` so `/metrics` needs the key. |
 | `secrets.allowGenerated` | `false` | The chart refuses to generate secrets under Argo CD; see "Without `lookup`". |
 | `secrets.keepOnUninstall` | `true` | Keep the generated PostgreSQL and Keycloak secrets when the release is removed. The gateway secret is always kept. |
+
+## Gateway settings
+
+The gateway is configured through environment variables. The chart sets the ones that follow from its values, and every other variable passes through unchanged.
+
+**Set by the chart; change the value, not the variable:**
+
+| Variable | From |
+|---|---|
+| `ENVIRONMENT`, `LOG_LEVEL`, `ALLOW_PROVIDER_REGISTRATION_IN_UI` | `gateway.environment`, `gateway.logLevel`, `gateway.allowProviderRegistrationInUi` |
+| `CORS_ORIGIN`, `GATEWAY_BASE_URL`, `GATEWAY_DASHBOARD_URL` | `host` / `publicUrl` |
+| `API_KEY_PEPPER`, `CREDENTIAL_ENCRYPTION_KEY` | generated once, or `gateway.existingSecret` |
+| `LICENSE_KEY`, `GATEWAY_ADMIN_API_KEY`, `METRICS_API_KEY` | `license.*`, `gateway.adminApiKey.*`, `metrics.*` |
+| `DB_BACKEND`, `DATABASE_URL`, `DATABASE_SSL_ROOT_CERT` | `postgresql.*` or `externalDatabase.*` |
+| `REDIS_URL`, `REDIS_SSL_ROOT_CERT` | `redis.enabled`, `externalRedis.sslRootCert.*` |
+| `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_GROUPS_CLAIM` | `keycloak.*` or `oidc.*` |
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | `entra.*` |
+| `OIDC_ROLE_GROUP_<ROLE>`, `DEVELOPER_ROLE_ENABLED` | `roleGroups` |
+
+The dashboard gets `NEXT_PUBLIC_API_URL` and its sign-in variables (`NEXT_PUBLIC_AUTH_PROVIDER`, `NEXT_PUBLIC_OIDC_*` or `NEXT_PUBLIC_ENTRA_*`) from the same values, and `COMPANION_MANIFEST_URL` from `dashboard.companionManifestUrl`.
+
+**Everything else** goes into `gateway.env` (a map of plain values), `gateway.extraEnv` (EnvVar objects, for a value from a Secret) or `gateway.extraEnvFrom` (a whole ConfigMap or Secret). The gateway reads its variables once at start, so a change needs the rollout that `helm upgrade` does anyway. Some that installs often need:
+
+```yaml
+gateway:
+  env:
+    GATEWAY_MCP_ALLOW_PRIVATE_UPSTREAM: "true"        # MCP servers and APIs on private or in-cluster addresses
+    GATEWAY_DETECTOR_ALLOW_PRIVATE_ENDPOINTS: "true"  # a guardrail detector (token classification) next to the gateway
+    OIDC_PROXY_AUTH_ENABLED: "true"                   # accept a person's OIDC token on /v1 and /mcp, not only aig_ keys
+    OTLP_ENDPOINT: http://otel-collector.observability:4317   # traces to an OTLP collector (gRPC; OTLP_PROTOCOL=http for http)
+  extraEnv:
+    - name: REDIS_URL                                 # an external Redis, see "Redis"
+      valueFrom: {secretKeyRef: {name: cenodia-redis, key: url}}
+```
+
+What each variable does, and the settings that live in a `config.yaml` (`CONFIG_FILE`, mounted with `gateway.extraVolumes`), is described in the gateway documentation, starting at [Konfiguration](https://docs.cenodia.io/de/betrieb/konfiguration/) (in German). Do not repeat a variable from the table in `gateway.env`: the pod would then carry it twice. Change the value it comes from instead.
 
 ## Database
 
@@ -203,7 +356,9 @@ externalDatabase:
   database: cenodia
   username: cenodia
   existingSecret: cenodia-db        # key "password"
-  existingSecretPasswordKey: password
+  sslMode: verify-full              # cenodia 1.18 and later
+  sslRootCert:
+    existingSecret: cenodia-db-ca   # key "ca.crt", your database's CA bundle
   # or a complete DATABASE_URL in a Secret instead of the parts above:
   # existingSecretUrlKey: DATABASE_URL
 keycloak:
@@ -212,9 +367,12 @@ keycloak:
     name: keycloak
     username: keycloak
     existingSecret: cenodia-keycloak-db
+    sslMode: verify-full
+    sslRootCert:
+      existingSecret: cenodia-db-ca
 ```
 
-The gateway's PostgreSQL client does not use TLS in this release, so the database must accept plain connections from the cluster network. Use a password without URL-special characters, or pass the whole URL with `existingSecretUrlKey`. The gateway runs its schema migrations itself at start-up. If `postgresql.enabled` is false and neither `externalDatabase` nor `DB_BACKEND` is set, the chart stops with an error: the gateway would otherwise fall back to Cosmos DB and exit.
+TLS: see [Swap a component](#swap-a-component). Before cenodia 1.18 the gateway connects without TLS, so leave `externalDatabase.sslMode` empty there. Use a password without URL-special characters, or pass the whole URL with `existingSecretUrlKey` (and put `sslmode` into it). The gateway runs its schema migrations itself at start-up. If `postgresql.enabled` is false and neither `externalDatabase` nor `DB_BACKEND` is set, the chart stops with an error: the gateway would otherwise fall back to Cosmos DB and exit.
 
 **MongoDB or Cosmos DB.** The chart does not template them. Turn the bundled database off and set the gateway's own variables:
 
@@ -234,18 +392,16 @@ With the bundled Keycloak you still need `keycloak.database.*` (a PostgreSQL), o
 
 ## Sign-in
 
-Exactly one identity provider is wired, in this order: bundled Keycloak, else `oidc.issuer`, else `entra.tenantId`. With none of them, the dashboard API answers 401 until you set one (through values, or through your own variables in `gateway.extraEnv` and `dashboard.extraEnv`).
+Exactly one identity provider is wired, in this order: bundled Keycloak, else `oidc.issuer`, else `entra.tenantId`. An `oidc.issuer` should be `https`; the gateway accepts `http` only on `localhost` and `*.localhost` (local mode) and warns otherwise. With none of them, the dashboard API answers 401 until you set one (through values, or through your own variables in `gateway.extraEnv` and `dashboard.extraEnv`).
 
 ### Bundled Keycloak (default)
 
-The chart imports a realm named `cenodia` on Keycloak's first start. It contains the bearer-only client `cenodia` (the token audience, `OIDC_AUDIENCE`), the public PKCE client `cenodia-dashboard`, the groups `/cenodia-owners`, `/cenodia-admins` and `/cenodia-users` (mapped to the roles Owner, Admin and Member with `OIDC_ROLE_GROUP_*`), and the mappers that put the audience and a `groups` claim into the access token. The client's redirect URI is `https://<host>/*`, derived from `host` or `publicUrl`. The realm is hardened: the dashboard client does not allow the password grant, brute-force protection is on, and the password policy is `length(12) and notUsername`. A first user (`keycloak.initialUser`, group `cenodia-owners`) is created with a generated, **temporary** password that Keycloak makes you change at the first sign-in; it is not stored in the ConfigMap but substituted from the Keycloak Secret.
+The chart imports a realm named `cenodia` on Keycloak's first start. It contains the bearer-only client `cenodia` (the token audience, `OIDC_AUDIENCE`), the public PKCE client `cenodia-dashboard`, the groups `/cenodia-owners`, `/cenodia-admins` and `/cenodia-users` (mapped to the roles Owner, Admin and Member with `OIDC_ROLE_GROUP_*`), and the mappers that put the audience and a `groups` claim into the access token. The client's redirect URI is `<publicUrl>/*`. The realm is hardened: the dashboard client does not allow the password grant, brute-force protection is on, and the password policy is `length(12) and notUsername`. A first user (`keycloak.initialUser`, group `cenodia-owners`) is created with a generated, **temporary** password that Keycloak makes you change at the first sign-in; it is not stored in the ConfigMap but substituted from the Keycloak Secret.
 
-Notes:
-
-- **The admin console is not published.** Only `/realms` and `/resources` reach Keycloak from outside (the master realm's login pages under `/realms/master` are still reachable; they need the admin password). Reach the console with `kubectl -n cenodia port-forward svc/cenodia-keycloak 8081:8080` and open <http://localhost:8081> (`keycloak.adminConsoleUrl`). To publish everything, set `keycloak.exposeAdminConsole=true`.
-- Keycloak imports the realm **once**. If you change `host` or `keycloak.host` later, update the redirect and post-logout URIs of the `cenodia-dashboard` client in the Keycloak console (or reset Keycloak's database).
+- **The admin console is not published.** Only `/realms` and `/resources` reach Keycloak from outside (the master realm's login pages under `/realms/master` are still reachable; they need the admin password). Reach the console with `kubectl -n cenodia port-forward svc/cenodia-keycloak 8081:8080` and open <http://localhost:8081> (`keycloak.adminConsoleUrl`). On its own host, `keycloak.exposeAdminConsole=true` publishes everything.
+- Keycloak imports the realm **once**. If you change `host`, `keycloak.host` or `local.port` later, update the redirect and post-logout URIs of the `cenodia-dashboard` client in the Keycloak console (or reset Keycloak's database).
 - Create your people in the Keycloak console and add them to the groups. To federate a directory or another identity provider, do it in Keycloak.
-- Keycloak runs one replica. Its database and user are created inside the bundled PostgreSQL by an init container.
+- Keycloak runs one replica with a local cache (`keycloak.cache`). With the bundled PostgreSQL its database and user are created by an init container.
 - The gateway's MCP login (a single `/mcp` endpoint that signs people in) needs Microsoft Entra in this gateway version and is not available with Keycloak or another generic OIDC provider.
 
 ### Your own OpenID Connect provider
@@ -258,7 +414,7 @@ oidc:
   audience: cenodia                               # the token's "aud"
   clientId: cenodia-dashboard                     # public SPA client (PKCE)
   # jwksUrl: ""        # optional, skips discovery
-  # tokenType: id      # "id" for Auth0 and Cognito, "access" otherwise
+  # tokenType: id      # "id" when the provider puts groups only into the ID token (Cognito)
   # groupsClaim: groups
 roleGroups:               # token group value -> gateway role (OIDC_ROLE_GROUP_<ROLE>)
   OWNER: /cenodia-owners
@@ -275,14 +431,36 @@ keycloak:
   enabled: false
 entra:
   tenantId: <tenant id>                   # ENTRA_TENANT_ID and NEXT_PUBLIC_ENTRA_TENANT_ID
-  clientId: <backend app registration>    # ENTRA_CLIENT_ID
-  dashboardClientId: <SPA app registration>  # NEXT_PUBLIC_ENTRA_CLIENT_ID
+  clientId: <client id of the app registration>   # ENTRA_CLIENT_ID and NEXT_PUBLIC_ENTRA_CLIENT_ID
   existingSecret: cenodia-entra           # optional, ENTRA_CLIENT_SECRET (key ENTRA_CLIENT_SECRET)
 roleGroups:
-  ADMIN: <Entra group object id>
+  OWNER: <Entra group object id>
 ```
 
-Register `https://<host>/auth/callback` as a single-page-application redirect URI of the dashboard app. The gateway reference (`docs/oidc.md`, `docs/deployment.md`) covers the Entra specifics, including the MCP login.
+One app registration serves the dashboard and the API. The dashboard sends its ID token, whose audience is the client id of the registration it signed in with, and the gateway accepts exactly `ENTRA_CLIENT_ID` as the audience. So the chart gives both sides `entra.clientId`; leave `entra.dashboardClientId` empty (another client id there ends in `401 Invalid token audience`).
+
+In the app registration:
+
+1. Add the platform **Single-page application** with the redirect URI `https://<host>/auth/callback`. Register `https://<host>` as well: people return there after signing out.
+2. Under **Token configuration**, add a groups claim. Entra then writes the object ids of the groups into the token, and `roleGroups` takes those ids. Let the registration emit only the groups assigned to it (`groupMembershipClaims: ApplicationGroup`): above about 200 groups Entra leaves the list out of the token, and a role that comes from a group is then lost.
+3. Only for MCP on-behalf-of and the MCP login: a client secret (`entra.existingSecret`), a redirect URI of the type **Web** (`https://<host>/mcp/oauth/callback`) and the delegated scope `access_user` under `api://<client id>`.
+
+The details are in the gateway documentation: [Microsoft Entra ID](https://docs.cenodia.io/de/betrieb/identity-provider-entra/) and [MCP login](https://docs.cenodia.io/de/administration/mcp-login/) (in German).
+
+### Move from the bundled Keycloak to Entra or your own provider
+
+The identity provider can be changed on a running install; the gateway's data does not depend on it.
+
+1. Prepare the provider as above and put yourself into the group you map to `OWNER`.
+2. Upgrade with `keycloak.enabled=false`, the `entra.*` (or `oidc.*`) values and `roleGroups` with the new group values. The defaults `/cenodia-owners`, `/cenodia-admins` and `/cenodia-users` apply only to the bundled Keycloak, so without `roleGroups.OWNER` nobody is Owner afterwards (the [break-glass key](#the-first-administrator) still reaches the admin API). `keycloak.host` is no longer needed.
+3. Sign in. The administration area appears only for an Owner or Admin; `GET /api/v1/me/identity` names your role.
+
+What stays and what changes:
+
+- **Stays:** providers, models, API keys, cost centers, flows, guardrails, usage and the license. `aig_` keys keep working during and after the change.
+- **People:** a sign-in is matched to its user record by the account first and by the e-mail address second. A person whose address in the new provider equals the one in Keycloak keeps their record with its keys and budget. Any other person gets a new record, and the old one (for example `owner@cenodia.local`) stays and keeps its seat of the license until you deactivate or delete it under **Users**. If all seats are taken, free one before the change: otherwise your own first sign-in through the new provider waits for a seat (`403 waiting_for_seat`).
+- **Groups:** everything that names a Keycloak group stops matching, because the new tokens carry other group values (Entra: object ids). Besides `roleGroups` that is every group you entered in the dashboard: role mappings, access groups, cost centers and MCP servers that are limited to groups.
+- **Keycloak:** the upgrade removes its pod and Service. Its database stays in the bundled PostgreSQL and its Secret in the namespace until you delete them.
 
 ## Redis
 
@@ -295,27 +473,28 @@ gateway:
   replicaCount: 2
 ```
 
-For an external Redis leave `redis.enabled` off and set the URL:
+For an external Redis leave `redis.enabled` off and set the URL (`rediss://` for TLS from cenodia 1.18):
 
 ```yaml
 gateway:
   extraEnv:
     - name: REDIS_URL
       valueFrom: {secretKeyRef: {name: cenodia-redis, key: url}}
+externalRedis:
+  sslRootCert:
+    existingSecret: cenodia-redis-ca   # only for a private CA, as GCP Memorystore: key ca.crt
 ```
 
-The password of the bundled cache goes into `REDIS_URL`, and the gateway's client percent-decodes it. A password you supply in `redis.existingSecret` must therefore not contain `/`, `?`, `#` or `%` (the same holds for a database password in `externalDatabase`). Use letters and digits, or pass the complete URL yourself with `gateway.extraEnv`.
-
-The bundled cache is Valkey, a BSD-licensed Redis-compatible server. It keeps nothing on disk: every key the gateway stores in it is ephemeral or reconstructible.
+The password of the bundled cache goes into `REDIS_URL`, and the gateway's client percent-decodes it. A password you supply in `redis.existingSecret` must therefore not contain `/`, `?`, `#` or `%` (the same holds for a database password in `externalDatabase`). Use letters and digits, or pass the complete URL yourself with `gateway.extraEnv`. The bundled cache is Valkey, a BSD-licensed Redis-compatible server; it keeps nothing on disk.
 
 ## Exposing cenodia
 
-Enable one of two:
+On a real host enable one of two:
 
 ```yaml
 ingress:
   enabled: true
-  className: nginx
+  className: traefik
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
   tls:
@@ -331,23 +510,13 @@ httpRoute:
   requestTimeout: 0s     # optional: do not cut long streams
 ```
 
-**Paths.** The gateway receives these prefixes; everything else goes to the dashboard. The list comes from the gateway's router and is the value `exposure.gatewayPaths`:
+**Paths.** The gateway receives these prefixes; everything else goes to the dashboard. The list comes from the gateway's router and is the value `exposure.gatewayPaths` (the edge proxy of local mode uses the same list):
 
 `/api`, `/v1`, `/v1beta`, `/mcp`, `/proxy`, `/integrations`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/.well-known/mcp-client`, `/.well-known/openid-configuration`, `/.well-known/jwks.json`.
 
-`/healthz`, `/readyz`, `/startupz` and `/metrics` are not exposed; add them with `exposure.extraGatewayPaths` if you need them (`/metrics` should then have `METRICS_API_KEY` set). Both the Ingress and the HTTPRoute send `keycloak.host` to Keycloak, but only its `/realms` and `/resources` paths unless `keycloak.exposeAdminConsole` is set. Their host names are always derived from `publicUrl` / `keycloak.publicUrl` (default `https://<host>`), the same values the gateway, the dashboard and the realm use.
+`/healthz`, `/readyz`, `/startupz` and `/metrics` are not exposed; add them with `exposure.extraGatewayPaths` if you need them (`/metrics` should then have `METRICS_API_KEY` set). The Ingress and the HTTPRoute send `keycloak.host` to Keycloak, but only its `/realms` and `/resources` paths unless `keycloak.exposeAdminConsole` is set. Host names always come from `publicUrl` / `keycloak.publicUrl`, the same values the gateway, the dashboard and the realm use.
 
-**Timeouts and size.** LLM answers can stream for minutes and request bodies can be large (the gateway accepts up to 128 MiB by default). Raise your controller's read timeout and body limit and turn buffering off; for ingress-nginx:
-
-```yaml
-ingress:
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-body-size: "128m"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"   # Keycloak sends large headers
-```
+**Timeouts and size.** LLM answers can stream for minutes and request bodies can be large (the gateway accepts up to 128 MiB by default): raise your controller's read or idle timeout and body limit and turn buffering off, see [Swap a component](#swap-a-component).
 
 For the MCP login the gateway must be reachable over public IPv4 and https, and `/mcp` and `/.well-known/oauth-authorization-server` must stay out of any WAF block.
 
@@ -412,37 +581,126 @@ Seal them with your tool of choice (External Secrets, Sealed Secrets or SOPS) so
 ## Upgrades
 
 ```bash
-git pull
-helm upgrade cenodia charts/cenodia -n cenodia -f my-values.yaml
+helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.yaml   # --version <new>
 ```
 
-- The chart version and the application version move together for now; the default image tag is `v` plus `appVersion` (`v1.17.2`). Pin another gateway version with `gateway.image.tag` and `dashboard.image.tag` (keep the two equal).
+- After a one-command install, repeat its flags on upgrade (`--set-file imageCredentials.dockerconfigjson=cenodia-pull.json`, plus `license.key` if you used it). `--reuse-values` keeps your old values but also skips new defaults. An upgrade that replaces the edge proxy ends a running `kubectl port-forward`; start it again.
+- The default image tag is `v` plus the chart's `appVersion`. Pin another gateway version with `gateway.image.tag` and `dashboard.image.tag` (keep the two equal).
 - The gateway runs its database migrations at start-up, before it accepts connections. The Deployment rolls out one pod at a time with `maxUnavailable: 0`, and the startup probe allows five minutes, so old pods keep serving while a new one migrates. Read the gateway release notes before a minor upgrade: a stored-data change can set a rollback floor.
-- Generated secrets are reused, so passwords and keys do not change. If one cannot be found on an upgrade, the chart stops instead of generating a new one. That includes `helm diff` and Helmfile on Helm 3 (client-side rendering has no `lookup`): pass `--dry-run=server` or use `existingSecret`, see "Without `lookup`". Enabling `postgresql`, `redis` or `keycloak` for the first time in an upgrade creates a genuinely new Secret; do that with the Secret supplied through `existingSecret`.
+- Generated secrets are reused, so passwords and keys do not change. If one cannot be found on an upgrade, the chart stops instead of generating a new one, see "Without `lookup`". Enabling `postgresql`, `redis` or `keycloak` for the first time in an upgrade creates a genuinely new Secret; do that with the Secret supplied through `existingSecret`.
 - Changing `keycloak.database.name` or `keycloak.database.username` after the install makes the init container create a new, empty Keycloak database; the old one stays untouched and the realm is imported again.
 - The Keycloak realm is imported only on the first start; later values changes do not alter it.
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 0.2.0 (cenodia 1.20.0)
+
+Renamed or changed since chart 0.1.0, so check your values file before you upgrade:
+
+- `registry.pullSecret.name` is now `imageCredentials.name`, and `registry.pullSecret.dockerconfigjson` is now `imageCredentials.dockerconfigjson`. The chart creates the pull Secret and the `imagePullSecrets` entry itself, so `imagePullSecrets` now defaults to an empty list.
+- `host` defaults to `cenodia.localhost` (the one-command local mode) and `keycloak.host` defaults to empty. The old `example.com` defaults are gone. Set both for a real host, and the chart then applies its production rules.
+- `gateway.environment` defaults to `auto` instead of `prod`. On a real host with an https `publicUrl` it resolves to production, and the chart refuses a development value on a real host.
+- The per-component `resources` defaults are empty. The new `resourcesPreset` (default `auto`) sizes the pods, and a `resources` block you set on a component still wins as a whole. Set your own `resources` if you rely on the old fixed requests.
+- New values: `local.*` (the port, the edge proxy and the optional demo accounts of local mode), `gateway.adminApiKey`, `gateway.extraContainers`, `gateway.extraInitContainers`, `gateway.serviceAccountName`, `externalDatabase.sslMode`, `externalDatabase.sslRootCert`, `externalRedis.sslRootCert`, `keycloak.cache` and `keycloak.database.sslMode`. Database and Redis TLS need cenodia 1.18 or later.
+- `entra.dashboardClientId` is optional and defaults to `entra.clientId`. Entra sign-in works with one app registration only; a values file with two different client ids ends in `401 Invalid token audience`, so remove `dashboardClientId` from it.
+- The default image tag is `v1.20.0`. From cenodia 1.18 an installation that was never licensed answers `403 license_required` on the AI routes, see [The license](#the-license).
+
 ## Security defaults
 
-- Every container runs as a non-root user with a read-only root filesystem, no privilege escalation, all capabilities dropped and the `RuntimeDefault` seccomp profile. Writable paths are explicit `emptyDir` mounts. The namespace passes the `restricted` Pod Security Standard.
-- Service account tokens are not mounted.
-- Memory limits equal memory requests; there is no CPU limit.
-- Secrets are generated in the cluster or referenced; no secret value is in the chart.
-- `networkPolicy.enabled` (on by default) restricts ingress: PostgreSQL accepts only the gateway and Keycloak, Redis only the gateway, and the gateway, the dashboard and Keycloak accept traffic on their ports from `networkPolicy.allowFrom` (default: any source, which includes load balancers that are not pods). To restrict it, list your ingress controller's `namespaceSelector` and, for an ALB in IP mode, AGIC or the GKE NEG health checks, their `ipBlock`. Egress is not restricted because the gateway must reach your LLM providers. A cluster whose CNI does not enforce NetworkPolicy ignores these objects.
+- Every container runs as a non-root user with a read-only root filesystem, no privilege escalation, all capabilities dropped and the `RuntimeDefault` seccomp profile. The one exception is the local-mode edge proxy, which keeps `NET_BIND_SERVICE` because the Caddy binary carries that file capability; the Pod Security Standard `restricted` allows it. Writable paths are explicit `emptyDir` mounts.
+- Service account tokens are not mounted, also with `serviceAccountName`.
+- Real hosts get the standard resources, where memory limits equal memory requests; local mode gets small requests below their limits. There is no CPU limit.
+- Secrets are generated in the cluster or referenced; no secret value is in the chart. The break-glass admin key is a Secret reference only. The one exception is opt-in and local: the demo accounts of `local.demoUsers` have fixed, public passwords, and the chart refuses them on a real host.
+- A real host is always https and `ENVIRONMENT=prod`; the chart refuses http and a development environment there. Local mode stays behind a ClusterIP Service and `kubectl port-forward`.
+- `networkPolicy.enabled` (on by default) restricts ingress: PostgreSQL accepts only the gateway and Keycloak, Redis only the gateway, and the gateway, the dashboard and Keycloak accept traffic on their ports from `networkPolicy.allowFrom`. On a real host an empty list means any source, which includes load balancers that are not pods; in local mode it means the edge proxy only. To restrict a real host, list your ingress controller's `namespaceSelector` and the `ipBlock` of a load balancer that is not a pod:
+
+  ```yaml
+  networkPolicy:
+    allowFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: traefik
+      - ipBlock:
+          cidr: 10.0.0.0/16   # your load balancer or node range
+  ```
+
+  Egress is not restricted because the gateway must reach your LLM providers. A cluster whose CNI does not enforce NetworkPolicy ignores these objects.
 - The bundled Valkey (Redis protocol) requires a generated password, which is in `REDIS_URL`.
-- The bundled PostgreSQL is pinned to an exact patch version (`17.12-alpine`), and so are Valkey and Keycloak. Bump them deliberately.
+- The bundled PostgreSQL, Valkey and Keycloak are pinned to exact patch versions, the edge proxy by digest. Bump them deliberately.
 - Add `gateway.pdb.enabled` and, with more than one replica, `gateway.autoscaling.enabled` for production.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Pods in `ImagePullBackOff` | The pull credential is missing, rotated or disabled (suspended or expired license). `kubectl describe pod` shows the registry answer. Fetch a new credential and update the Secret, or run `helm upgrade` with the new `cenodia-pull.json`. See [Registry credentials](#registry-credentials). |
+| `403 license_locked` on the dashboard or the admin API | No valid license, or the license's domains do not include the host. Compare "Domain of this gateway" on the lock screen with your license, see [The license](#the-license). |
+| `503 license_state_unavailable` on AI routes | The pod could not read the license state for 15 minutes after its start (cenodia 1.18 and later). Check the database connection in the gateway log. |
+| `403 license_required` on AI routes | The installation was never licensed (cenodia 1.18 and later). Enter a license. |
+| `403 waiting_for_seat` at sign-in | All seats of the license are taken. An administrator activates the person once a seat is free, or you move to a larger license. |
+| Keycloak shows "Invalid parameter: redirect_uri" | The browser uses another host or port than at install time. Locally, open exactly `http://cenodia.localhost:8080` (not `localhost:8080`; from chart 0.2.0 the edge proxy redirects there) and forward exactly `local.port`; after a host change, update the realm's client (see [Bundled Keycloak](#bundled-keycloak-default)). |
+| A provider test says "HTTP is not allowed for hostname" | The gateway accepts a plain http provider endpoint only by loopback or private IP address. Use the IP address instead of the host name, see [QUICKSTART.md](QUICKSTART.md#5-connect-a-model). |
+| Signed in, but the dashboard answers 401 | The token's issuer does not equal the gateway's `OIDC_ISSUER`. With your own provider, `oidc.issuer` must match the token's `iss` exactly (also a trailing slash); with Keycloak, `keycloak.host` / `keycloak.publicUrl` must not change after the install. |
+| Entra: signed in, but every request answers `401 Invalid token audience` | The dashboard signed in with another client id than the gateway expects. Use one app registration: set `entra.clientId` and leave `entra.dashboardClientId` empty, see [Microsoft Entra ID](#microsoft-entra-id). |
+| <http://cenodia.localhost:8080> stopped answering | The port-forward ended (for example after an upgrade replaced the edge proxy). Start it again. |
+
+## Claude skill
+
+[`skills/cenodia-helm/SKILL.md`](skills/cenodia-helm/SKILL.md) is an Agent Skill for Claude. It walks through the local start, entering the license, moving each component to production on GKE, EKS, AKS or STACKIT, and the troubleshooting above, reading the chart and this README as it goes. Claude Code picks it up when you open a checkout of this repository (`.claude/skills/cenodia-helm` links to it).
 
 ## Development and CI
 
 ```bash
-hack/validate.sh     # helm lint, helm template for every ci/*-values.yaml combination, kubeconform -strict,
-                     # a check that every referenced Secret is rendered or provided, and the guard tests
-                     # (needs helm, kubeconform and python3 with PyYAML)
+hack/validate.sh     # needs helm, kubeconform and python3 with PyYAML
 ```
 
-The workflow [`lint.yml`](.github/workflows/lint.yml) runs that script, `ct lint`, and, when the repository secret `CENODIA_PULL_SECRET` exists, a smoke install on kind with the real images. The secret holds the contents of the registry `key.json` described above; without it the smoke job is skipped.
+It lints and renders the chart for every `charts/cenodia/ci/*-values.yaml` and `examples/*-values.yaml` file, validates the manifests with kubeconform (strict), checks that every referenced Secret is rendered or provided ([`hack/check-refs.py`](hack/check-refs.py)), asserts derived values such as `ENVIRONMENT`, the issuer, the NetworkPolicy peers and the local-mode requests ([`hack/check-render.py`](hack/check-render.py)), checks that the demo accounts file matches its documented passwords ([`hack/demo-users.py`](hack/demo-users.py)), runs the guards that must refuse a render, and checks that this README's one command and production values match what it renders.
+
+The workflow [`lint.yml`](.github/workflows/lint.yml) runs that script, `ct lint`, and, when the repository secret `CENODIA_PULL_SECRET` (the registry `key.json`) exists, the one command on kind with the real images, checking the dashboard, the API and Keycloak through the edge proxy. [`release.yml`](.github/workflows/release.yml) publishes the chart to `oci://ghcr.io/cenodia/charts` when a tag `chart-v<version>` is pushed: the tag must equal `version` in `Chart.yaml`, and a published version is never overwritten ([`hack/check-chart-unpublished.sh`](hack/check-chart-unpublished.sh) refuses on anything but a "not found" answer from the registry).
 
 The Keycloak realm in `charts/cenodia/files/realm.json` derives from the gateway's self-host realm, without demo users; the chart sets the redirect URIs, `sslRequired` and the initial user.
+
+## License
+
+cenodia is commercial software by innFactory AI Consulting GmbH. Using it, including the `gateway` and `dashboard` images that this chart installs, is subject to the **[cenodia license agreement](https://cenodia.io/de/lizenzvertrag/)** (*Lizenzvertrag*, in German). cenodia is free for up to 3 users; larger installations need a paid license, see [pricing](https://cenodia.io/en/pricing/).
+
+The third-party images the chart can deploy alongside, such as PostgreSQL, Valkey and Keycloak, are pulled unchanged from their upstream registries and remain under their own licenses.
+
+## Managed service
+
+You do not have to run cenodia yourself. As a [managed service](https://cenodia.io/en/managed/), the gateway, the dashboard and the database run in your own cloud tenant and [innFactory GmbH](https://innfactory.de/en/) operates them for you. As a cloud reseller, innFactory GmbH can also supply the cloud subscription (STACKIT, Google Cloud, Azure or AWS) and the models, so cloud and models arrive on one invoice.
+
+## Credits
+
+cenodia is a product of [innFactory AI Consulting GmbH](https://innfactory.ai/), Rosenheim, Germany.
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="https://cenodia.io/en/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset=".github/assets/cenodia-logo-on-dark.svg">
+          <img src=".github/assets/cenodia-logo.svg" alt="cenodia" width="180">
+        </picture>
+      </a>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://innfactory.ai/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset=".github/assets/innfactory-ai-logo-on-dark.png">
+          <img src=".github/assets/innfactory-ai-logo-on-light.png" alt="innFactory AI Consulting GmbH" width="180">
+        </picture>
+      </a>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://innfactory.de/en/">
+        <img src=".github/assets/innfactory-logo.png" alt="innFactory GmbH" width="160">
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://cenodia.io/en/">cenodia.io</a><br>The product: website, <a href="https://docs.cenodia.io/">documentation</a> and <a href="https://cenodia.io/en/pricing/">pricing</a></td>
+    <td align="center"><a href="https://innfactory.ai/">innFactory AI Consulting GmbH</a><br>Maker of cenodia; licenses through the <a href="https://hub.innfactory.ai/licenses">AI Hub</a></td>
+    <td align="center"><a href="https://innfactory.de/en/">innFactory GmbH</a><br><a href="https://cenodia.io/en/managed/">Managed service</a> and cloud reselling</td>
+  </tr>
+</table>

@@ -8,6 +8,7 @@
 {{- fail "httpRoute.parentRefs is required when httpRoute.enabled (the Gateway to attach to)" }}
 {{- end }}
 {{- $kcPaths := ternary (list "/") (list "/realms" "/resources") .Values.keycloak.exposeAdminConsole }}
+{{- $kc := include "cenodia.componentName" (dict "root" . "component" "keycloak") }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -73,7 +74,7 @@ spec:
             value: {{ . | quote }}
         {{- end }}
       backendRefs:
-        - name: {{ include "cenodia.componentName" (dict "root" . "component" "keycloak") }}
+        - name: {{ $kc }}
           port: 8080
 {{- end }}
 {{- end }}

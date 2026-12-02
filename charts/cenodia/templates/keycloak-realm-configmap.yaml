@@ -9,10 +9,21 @@
 {{- $_ := set $client.attributes "post.logout.redirect.uris" (printf "%s/*" $pub) }}
 {{- end }}
 {{- end }}
+{{- $users := list }}
 {{- if .Values.keycloak.initialUser.enabled }}
 {{- $user := dict "username" .Values.keycloak.initialUser.username "enabled" true "emailVerified" true "email" .Values.keycloak.initialUser.email "firstName" .Values.keycloak.initialUser.firstName "lastName" .Values.keycloak.initialUser.lastName "groups" (list "/cenodia-owners") "requiredActions" (list "UPDATE_PASSWORD") "credentials" (list (dict "type" "password" "value" "${CENODIA_INITIAL_USER_PASSWORD}" "temporary" true)) }}
-{{- $_ := set $realm "users" (list $user) }}
+{{- $users = append $users $user }}
 {{- end }}
+{{- if include "cenodia.demoUsersEnabled" . }}
+{{- /*
+Local mode only (cenodia.validate refuses the value on a real host): admin / adminpass and
+user / userpass, with no forced change. They are imported as hashes, because Keycloak applies the
+realm's password policy (12 characters) to a plain password in an import. hack/demo-users.py writes
+and checks the file.
+*/}}
+{{- $users = concat $users (.Files.Get "files/demo-users.json" | fromJsonArray) }}
+{{- end }}
+{{- $_ := set $realm "users" $users }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

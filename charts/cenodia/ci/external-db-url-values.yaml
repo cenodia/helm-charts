@@ -1,4 +1,5 @@
 # A complete DATABASE_URL from an existing Secret.
+host: cenodia.test
 keycloak:
   enabled: false
 postgresql:
@@ -7,3 +8,5 @@ externalDatabase:
   host: db.example.internal
   existingSecret: cenodia-db-url
   existingSecretUrlKey: DATABASE_URL
+imagePullSecrets:
+  - name: cenodia-pull

@@ -1,0 +1,14 @@
+# The values.yaml of the README's production install, verbatim below this header: hack/validate.sh
+# renders it and checks that the README block equals it.
+host: ai.example.org
+keycloak:
+  host: login.ai.example.org
+license:
+  existingSecret: cenodia-license
+imagePullSecrets:
+  - name: cenodia-pull
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt

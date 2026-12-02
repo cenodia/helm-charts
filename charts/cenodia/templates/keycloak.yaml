@@ -8,9 +8,19 @@
 {{- $dbPort := 5432 }}
 {{- $dbName := .Values.keycloak.database.name }}
 {{- $dbUser := .Values.keycloak.database.username }}
+{{- $dbQuery := "" }}
+{{- $dbCa := "" }}
 {{- if not .Values.postgresql.enabled }}
 {{- $dbHost = required "keycloak.database.host is required when postgresql.enabled=false" .Values.keycloak.database.host }}
 {{- $dbPort = .Values.keycloak.database.port }}
+{{- /* TLS to an external database: pgjdbc parameters in the JDBC URL. */}}
+{{- with .Values.keycloak.database.sslMode }}
+{{- $dbQuery = printf "?sslmode=%s" . }}
+{{- end }}
+{{- $dbCa = .Values.keycloak.database.sslRootCert.existingSecret }}
+{{- if $dbCa }}
+{{- $dbQuery = printf "%s%ssslrootcert=/etc/cenodia/db-ca/%s" $dbQuery (ternary "&" "?" (ne $dbQuery "")) .Values.keycloak.database.sslRootCert.key }}
+{{- end }}
 {{- end }}
 apiVersion: v1
 kind: Service
@@ -53,10 +63,16 @@ spec:
         {{- end }}
     spec:
       {{- include "cenodia.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.keycloak.serviceAccountName }}
+      serviceAccountName: {{ . }}
+      {{- end }}
       automountServiceAccountToken: false
       securityContext:
         {{- toYaml .Values.keycloak.podSecurityContext | nindent 8 }}
       initContainers:
+        {{- with .Values.keycloak.extraInitContainers }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
         {{- if .Values.postgresql.enabled }}
         # Creates Keycloak's role and database inside the bundled PostgreSQL. Idempotent: it
         # runs on every start, so enabling Keycloak later, or rotating its password, just works.
@@ -159,7 +175,7 @@ spec:
             - name: KC_DB
               value: postgres
             - name: KC_DB_URL
-              value: {{ printf "jdbc:postgresql://%s:%v/%s" $dbHost $dbPort $dbName | quote }}
+              value: {{ printf "jdbc:postgresql://%s:%v/%s%s" $dbHost $dbPort $dbName $dbQuery | quote }}
             - name: KC_DB_USERNAME
               value: {{ $dbUser | quote }}
             - name: KC_DB_PASSWORD
@@ -191,6 +207,9 @@ spec:
             {{- end }}
             - name: KC_HEALTH_ENABLED
               value: "true"
+            # One replica: a local cache, no cluster discovery.
+            - name: KC_CACHE
+              value: {{ .Values.keycloak.cache | quote }}
             {{- with .Values.keycloak.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -209,7 +228,7 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 6
           resources:
-            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+            {{- include "cenodia.resources" (dict "root" . "component" "keycloak" "resources" .Values.keycloak.resources) | nindent 12 }}
           volumeMounts:
             - name: quarkus
               mountPath: /opt/keycloak/lib/quarkus
@@ -220,7 +239,20 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            {{- if $dbCa }}
+            - name: db-ca
+              mountPath: /etc/cenodia/db-ca
+              readOnly: true
+            {{- end }}
+        {{- with .Values.keycloak.extraContainers }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
       volumes:
+        {{- if $dbCa }}
+        - name: db-ca
+          secret:
+            secretName: {{ $dbCa }}
+        {{- end }}
         - name: quarkus
           emptyDir: {}
         - name: data

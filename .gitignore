@@ -8,6 +8,7 @@ charts/*/Chart.lock
 values-local*.yaml
 *.local.yaml
 /cenodia-pull-secret.yaml
+/cenodia-pull.json
 /key.json
 /*.key
 

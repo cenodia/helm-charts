@@ -15,6 +15,83 @@
       "type": "string",
       "pattern": "^(https?://[^/]+)?$"
     },
+    "local": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "demoUsers": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "edge": {
+          "type": "object",
+          "properties": {
+            "image": {
+              "type": "object",
+              "properties": {
+                "registry": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "repository": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "tag": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^(sha256:[0-9a-f]{64})?$"
+                }
+              },
+              "additionalProperties": false
+            },
+            "resources": {
+              "type": "object"
+            },
+            "podAnnotations": {
+              "type": "object"
+            },
+            "podSecurityContext": {
+              "type": "object"
+            },
+            "securityContext": {
+              "type": "object"
+            },
+            "nodeSelector": {
+              "type": "object"
+            },
+            "tolerations": {
+              "type": "array"
+            },
+            "affinity": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "resourcesPreset": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "small",
+        "standard"
+      ]
+    },
     "image": {
       "type": "object",
       "properties": {
@@ -47,11 +124,15 @@
         }
       }
     },
-    "registry": {
+    "imageCredentials": {
       "type": "object",
       "properties": {
-        "pullSecret": {
-          "type": "object"
+        "dockerconfigjson": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -174,6 +255,28 @@
         },
         "affinity": {
           "type": "object"
+        },
+        "adminApiKey": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "extraContainers": {
+          "type": "array"
+        },
+        "extraInitContainers": {
+          "type": "array"
+        },
+        "serviceAccountName": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -327,6 +430,49 @@
         },
         "existingSecretUrlKey": {
           "type": "string"
+        },
+        "sslMode": {
+          "type": "string",
+          "enum": [
+            "",
+            "disable",
+            "prefer",
+            "require",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "sslRootCert": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "externalRedis": {
+      "type": "object",
+      "properties": {
+        "sslRootCert": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -383,6 +529,13 @@
           "type": "string",
           "pattern": "^(https?://[^/]+)?$"
         },
+        "cache": {
+          "type": "string",
+          "enum": [
+            "local",
+            "ispn"
+          ]
+        },
         "exposeAdminConsole": {
           "type": "boolean"
         },
@@ -416,7 +569,57 @@
           "type": "object"
         },
         "database": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "name": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string"
+            },
+            "existingSecret": {
+              "type": "string"
+            },
+            "existingSecretKey": {
+              "type": "string"
+            },
+            "sslMode": {
+              "type": "string",
+              "enum": [
+                "",
+                "disable",
+                "prefer",
+                "require",
+                "verify-ca",
+                "verify-full"
+              ]
+            },
+            "sslRootCert": {
+              "type": "object",
+              "properties": {
+                "existingSecret": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
         },
         "resources": {
           "type": "object"
@@ -443,6 +646,15 @@
           "type": "object"
         },
         "tlsSecretName": {
+          "type": "string"
+        },
+        "extraContainers": {
+          "type": "array"
+        },
+        "extraInitContainers": {
+          "type": "array"
+        },
+        "serviceAccountName": {
           "type": "string"
         }
       },

@@ -1,0 +1,117 @@
+# cenodia on Google Kubernetes Engine (GKE)
+#
+#   Exposure   Gateway API: a Gateway of class gke-l7-global-external-managed (global external
+#              Application Load Balancer) with an HTTPS listener; TLS from Certificate Manager
+#              or a Kubernetes Secret on the listener. Enable the Gateway API on the cluster.
+#   Database   Cloud SQL for PostgreSQL through the Cloud SQL Auth Proxy as a native sidecar
+#              (Kubernetes 1.29+) in the gateway and Keycloak pods. The proxy encrypts and
+#              authenticates the connection, so the chart talks plain to 127.0.0.1.
+#   Redis      Memorystore for Redis with in-transit encryption: REDIS_URL from a Secret,
+#              rediss://... (cenodia 1.18 and later). Memorystore signs its server certificate
+#              with a CA of its own per instance, so the gateway needs that CA:
+#              externalRedis.sslRootCert (below). Without it the TLS handshake fails and the
+#              gateway logs a warning and falls back to limits per pod. Without encryption (redis://) the
+#              connection is plain inside your VPC and needs no CA.
+#   Sign-in    the bundled Keycloak on its own host, with its own database on the same instance.
+#
+# Before the install (outside this chart):
+#   - Secrets in the namespace: cenodia-pull (registry credential), cenodia-license (LICENSE_KEY),
+#     cenodia-db and cenodia-keycloak-db (key password), cenodia-redis (key url: rediss://...),
+#     cenodia-redis-ca (key ca.crt: the instance's server CA, PEM), cenodia-metrics.
+#   - The server CA of the Memorystore instance, put into that Secret from a file (the value
+#     never goes through your shell history or a values file):
+#       gcloud redis instances describe INSTANCE --region REGION \
+#         --format='value(serverCaCerts[0].cert)' > redis-ca.pem
+#       kubectl -n cenodia create secret generic cenodia-redis-ca --from-file=ca.crt=redis-ca.pem
+#     Memorystore rotates the CA: add the new certificate to the same file (a bundle) before the
+#     old one expires, update the Secret and restart the gateway.
+#   - The databases cenodia and keycloak with their users on the Cloud SQL instance.
+#   - A Kubernetes ServiceAccount "cenodia" with Workload Identity Federation for GKE and the role
+#     roles/cloudsql.client on the instance's project.
+#   - The Gateway, plus two policies on the Services: a HealthCheckPolicy (the gateway Service:
+#     path /readyz; the Keycloak Service: path /realms/cenodia) and a GCPBackendPolicy
+#     with a long timeoutSec (for example 3600) on the gateway Service, so streamed answers are
+#     not cut after the 30-second default.
+# Then: helm install cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f gke-values.yaml
+
+host: ai.example.org                    # = the domain of your license
+license:
+  existingSecret: cenodia-license
+imagePullSecrets:
+  - name: cenodia-pull
+metrics:
+  existingSecret: cenodia-metrics
+
+postgresql:
+  enabled: false
+externalDatabase:
+  host: 127.0.0.1                       # the Cloud SQL Auth Proxy sidecar
+  existingSecret: cenodia-db
+
+gateway:
+  replicaCount: 2
+  pdb:
+    enabled: true
+  serviceAccountName: cenodia
+  extraInitContainers:
+    - &cloudSqlProxy
+      name: cloud-sql-proxy
+      image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1   # pin the current release
+      restartPolicy: Always             # native sidecar: starts first and keeps running
+      args:
+        - --private-ip
+        - --port=5432
+        - --health-check
+        - --http-address=0.0.0.0
+        - my-project:europe-west3:cenodia   # PROJECT:REGION:INSTANCE
+      startupProbe:
+        httpGet: {path: /startup, port: 9090}
+        periodSeconds: 1
+        failureThreshold: 60
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+  extraEnv:
+    - name: REDIS_URL
+      valueFrom:
+        secretKeyRef: {name: cenodia-redis, key: url}
+
+# The server CA of the Memorystore instance (see the header). Mounted read-only, passed as
+# REDIS_SSL_ROOT_CERT and added to the system roots.
+externalRedis:
+  sslRootCert:
+    existingSecret: cenodia-redis-ca
+
+dashboard:
+  replicaCount: 2
+  pdb:
+    enabled: true
+
+keycloak:
+  host: login.ai.example.org
+  serviceAccountName: cenodia
+  extraInitContainers:
+    - *cloudSqlProxy
+  database:
+    host: 127.0.0.1
+    existingSecret: cenodia-keycloak-db
+
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: cenodia                     # your Gateway
+      namespace: cenodia
+
+networkPolicy:
+  # The load balancer's proxies and health checks reach the pods from these Google ranges (not
+  # from pods). NetworkPolicy needs GKE Dataplane V2.
+  allowFrom:
+    - ipBlock: {cidr: 35.191.0.0/16}
+    - ipBlock: {cidr: 130.211.0.0/22}

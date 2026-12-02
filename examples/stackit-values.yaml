@@ -1,0 +1,78 @@
+# cenodia on STACKIT Kubernetes Engine (SKE)
+#
+#   Exposure   Traefik as the ingress controller and cert-manager for Let's Encrypt certificates.
+#              SKE installs neither; both are yours to install. (SKE also integrates the STACKIT
+#              Application Load Balancer; check its ingress features for your project.)
+#   Database   STACKIT PostgreSQL Flex over TLS (cenodia 1.18 and later). sslMode require fails
+#              closed: the gateway verifies the chain and host name against the system roots, and
+#              Keycloak encrypts without verifying. If your instance's certificate comes from its
+#              own CA, put that CA into a Secret and use verify-full with sslRootCert for both.
+#   Redis      the bundled Valkey for shared limits (or a STACKIT Redis / Key Value Store
+#              instance through REDIS_URL in gateway.extraEnv). If that instance presents a
+#              certificate from a private CA over rediss://, put the CA into a Secret and set
+#              externalRedis.sslRootCert.existingSecret (cenodia 1.18 and later).
+#   Sign-in    the bundled Keycloak on its own host, with its own database on the same instance.
+#
+# Before the install (outside this chart):
+#   - Secrets in the namespace: cenodia-pull (registry credential), cenodia-license (LICENSE_KEY),
+#     cenodia-db and cenodia-keycloak-db (key password), cenodia-metrics.
+#   - The databases cenodia and keycloak with their users on the PostgreSQL Flex instance, and the
+#     cluster's egress allowed to reach it.
+#   - Traefik in the namespace "traefik", cert-manager with a ClusterIssuer "letsencrypt", and DNS
+#     for both hosts pointing at Traefik's load balancer.
+# Then: helm install cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f stackit-values.yaml
+
+host: ai.example.org                    # = the domain of your license
+license:
+  existingSecret: cenodia-license
+imagePullSecrets:
+  - name: cenodia-pull
+metrics:
+  existingSecret: cenodia-metrics
+
+postgresql:
+  enabled: false
+externalDatabase:
+  host: cenodia-db.example.internal     # the PostgreSQL Flex instance's host
+  existingSecret: cenodia-db
+  sslMode: require
+  # sslMode: verify-full            # with your instance's CA
+  # sslRootCert:
+  #   existingSecret: cenodia-db-ca
+
+redis:
+  enabled: true
+
+gateway:
+  replicaCount: 2
+  pdb:
+    enabled: true
+
+dashboard:
+  replicaCount: 2
+  pdb:
+    enabled: true
+
+keycloak:
+  host: login.ai.example.org
+  database:
+    host: cenodia-db.example.internal
+    existingSecret: cenodia-keycloak-db
+    sslMode: require
+    # sslMode: verify-full          # verifies the server; needs the CA below
+    # sslRootCert:
+    #   existingSecret: cenodia-db-ca
+
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  # tls.enabled stays true: cert-manager fills the Secrets <fullname>-tls and <fullname>-keycloak-tls.
+
+networkPolicy:
+  # Traefik runs as pods in the cluster, so a namespaceSelector admits it (and nothing else).
+  allowFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: traefik

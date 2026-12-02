@@ -1,0 +1,130 @@
+{{- /*
+Local mode only: one origin for the dashboard, the API and Keycloak, so the token issuer, CORS,
+the dashboard's CSP and the realm's redirect URIs agree by construction. Reached through
+`kubectl port-forward` (the Service is ClusterIP); nothing is published outside the cluster.
+*/ -}}
+{{- if include "cenodia.edgeEnabled" . }}
+{{- $ctx := dict "root" . "component" "edge" }}
+{{- $name := include "cenodia.componentName" $ctx }}
+{{- $edge := .Values.local.edge }}
+{{- $gw := printf "%s:%v" (include "cenodia.componentName" (dict "root" . "component" "gateway")) .Values.gateway.service.port }}
+{{- $dash := printf "%s:%v" (include "cenodia.componentName" (dict "root" . "component" "dashboard")) .Values.dashboard.service.port }}
+{{- $kc := printf "%s:8080" (include "cenodia.componentName" (dict "root" . "component" "keycloak")) }}
+{{- $gwPaths := list }}
+{{- range (concat .Values.exposure.gatewayPaths .Values.exposure.extraGatewayPaths) }}
+{{- $gwPaths = append $gwPaths (printf "%s %s/*" . .) }}
+{{- end }}
+{{- $kcOwnHost := "" }}
+{{- if and .Values.keycloak.enabled (not (include "cenodia.keycloakSameOrigin" .)) (include "cenodia.isLocalHost" (include "cenodia.keycloakHost" .)) }}
+{{- $kcOwnHost = include "cenodia.keycloakHost" . }}
+{{- end }}
+{{- /* Other names under which the port-forward answers on this machine. */}}
+{{- $otherLocalNames := without (list "localhost" "127.0.0.1") (lower (include "cenodia.publicHost" .)) $kcOwnHost }}
+{{- $caddyfile := include "cenodia.edgeCaddyfile" (dict "gw" $gw "dash" $dash "kc" $kc "gwPaths" $gwPaths "sameOrigin" (include "cenodia.keycloakSameOrigin" .) "kcOwnHost" $kcOwnHost "kcAdmin" .Values.keycloak.exposeAdminConsole "otherLocalNames" $otherLocalNames "publicUrl" (include "cenodia.publicUrl" .)) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+data:
+  Caddyfile: |
+    {{- $caddyfile | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "cenodia.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cenodia.labels" $ctx | nindent 8 }}
+      annotations:
+        checksum/caddyfile: {{ $caddyfile | sha256sum }}
+        {{- with $edge.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "cenodia.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml $edge.podSecurityContext | nindent 8 }}
+      containers:
+        - name: caddy
+          image: {{ printf "%s/%s:%s%s" $edge.image.registry $edge.image.repository $edge.image.tag (ternary (printf "@%s" $edge.image.digest) "" (ne $edge.image.digest "")) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+          env:
+            - name: XDG_DATA_HOME
+              value: /data
+            - name: XDG_CONFIG_HOME
+              value: /config
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          securityContext:
+            {{- toYaml $edge.securityContext | nindent 12 }}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- include "cenodia.resources" (dict "root" . "component" "edge" "resources" $edge.resources) | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/caddy
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: caddy-config
+              mountPath: /config
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: data
+          emptyDir: {}
+        - name: caddy-config
+          emptyDir: {}
+      {{- with $edge.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $edge.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $edge.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cenodia.labels" $ctx | nindent 4 }}
+spec:
+  # ClusterIP on purpose: local mode runs a development gateway and is reached through
+  # kubectl port-forward only.
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "cenodia.selectorLabels" $ctx | nindent 4 }}
+{{- end }}

@@ -1,0 +1,75 @@
+# cenodia on Azure Kubernetes Service (AKS)
+#
+#   Exposure   Application Gateway for Containers through the Gateway API (a Gateway of class
+#              azure-alb-external with an HTTPS listener and its TLS Secret, for example from
+#              cert-manager).
+#   Database   Azure Database for PostgreSQL flexible server over verified TLS (cenodia 1.18 and
+#              later; the server requires TLS by default).
+#   Redis      the bundled Valkey for shared limits. Azure Managed Redis accepts TLS only: use it
+#              with REDIS_URL rediss://... (cenodia 1.18 and later) instead of redis.enabled.
+#              Its certificate chains to a public root, so no externalRedis.sslRootCert is needed.
+#   Sign-in    Microsoft Entra ID instead of the bundled Keycloak.
+#
+# Before the install (outside this chart):
+#   - Secrets in the namespace: cenodia-pull (registry credential), cenodia-license (LICENSE_KEY),
+#     cenodia-db (key password), azure-postgres-ca (key ca.crt: the root certificates Azure
+#     documents for flexible server, as PEM), cenodia-entra (key ENTRA_CLIENT_SECRET),
+#     cenodia-metrics.
+#   - One app registration (clientId) with the platform "Single-page application" and the
+#     redirect URI https://ai.example.org/auth/callback, a groups claim in its token configuration,
+#     plus an Entra group for the first administrators. Put yourself into it before the first
+#     sign-in. The client secret is needed only for MCP on-behalf-of and the MCP login.
+#   - The Application Gateway for Containers and its Gateway. Health probes for the gateway Service
+#     (path /readyz) go into a HealthCheckPolicy of the ALB Controller. NetworkPolicy needs Azure
+#     Network Policy Manager or Cilium.
+# Then: helm install cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f aks-values.yaml
+
+host: ai.example.org                    # = the domain of your license
+license:
+  existingSecret: cenodia-license
+imagePullSecrets:
+  - name: cenodia-pull
+metrics:
+  existingSecret: cenodia-metrics
+
+keycloak:
+  enabled: false
+entra:
+  tenantId: 00000000-0000-0000-0000-000000000000
+  clientId: 11111111-1111-1111-1111-111111111111          # the app registration (dashboard and API)
+  existingSecret: cenodia-entra         # MCP on-behalf-of and the MCP login
+roleGroups:
+  OWNER: 33333333-3333-3333-3333-333333333333             # object id of the Entra group
+
+postgresql:
+  enabled: false
+externalDatabase:
+  host: cenodia.postgres.database.azure.com
+  existingSecret: cenodia-db
+  sslMode: verify-full
+  sslRootCert:
+    existingSecret: azure-postgres-ca
+
+redis:
+  enabled: true
+
+gateway:
+  replicaCount: 2
+  pdb:
+    enabled: true
+
+dashboard:
+  replicaCount: 2
+  pdb:
+    enabled: true
+
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: cenodia                     # your Gateway (class azure-alb-external)
+      namespace: cenodia
+
+networkPolicy:
+  # Application Gateway for Containers reaches the pods from its delegated subnet, not from pods.
+  allowFrom:
+    - ipBlock: {cidr: 10.225.0.0/24}    # the subnet delegated to Application Gateway for Containers

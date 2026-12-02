@@ -1,4 +1,5 @@
 # MongoDB is not templated: the user's own variables, no bundled database, no Keycloak.
+host: cenodia.test
 keycloak:
   enabled: false
 postgresql:
@@ -14,3 +15,5 @@ gateway:
           key: uri
     - name: MONGO_DATABASE
       value: cenodia
+imagePullSecrets:
+  - name: cenodia-pull

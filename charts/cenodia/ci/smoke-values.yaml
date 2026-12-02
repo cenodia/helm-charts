@@ -1,8 +1,0 @@
-# kind smoke install over plain http (no ingress): `dev` skips the https checks.
-host: localhost
-publicUrl: http://localhost:8080
-gateway:
-  environment: dev
-keycloak:
-  host: localhost
-  publicUrl: http://localhost:8180

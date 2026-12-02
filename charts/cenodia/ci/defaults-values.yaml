@@ -1,0 +1,4 @@
+# The one command: the chart defaults (local mode on cenodia.localhost) plus the registry
+# credential, which the README passes with --set-file imageCredentials.dockerconfigjson=cenodia-pull.json.
+imageCredentials:
+  dockerconfigjson: '{"auths":{"registry.example.test":{"auth":"dXNlcjpwYXNz"}}}'

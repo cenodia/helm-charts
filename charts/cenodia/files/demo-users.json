@@ -1,0 +1,38 @@
+[
+  {
+    "username": "admin",
+    "enabled": true,
+    "emailVerified": true,
+    "email": "admin@cenodia.local",
+    "firstName": "Demo",
+    "lastName": "Admin",
+    "groups": [
+      "/cenodia-owners"
+    ],
+    "credentials": [
+      {
+        "type": "password",
+        "secretData": "{\"value\": \"dorwECpMxhR1KPeBZREqiBZPNlieTw/2ABcEPs+fl7+24cupoLIU5wxCpf9fCUBuO9Ws2E7QmIeuUlUzs++0oQ==\", \"salt\": \"Lc3HicckCGbtPDb+jdSYow==\", \"additionalParameters\": {}}",
+        "credentialData": "{\"hashIterations\": 210000, \"algorithm\": \"pbkdf2-sha512\", \"additionalParameters\": {}}"
+      }
+    ]
+  },
+  {
+    "username": "user",
+    "enabled": true,
+    "emailVerified": true,
+    "email": "user@cenodia.local",
+    "firstName": "Demo",
+    "lastName": "User",
+    "groups": [
+      "/cenodia-users"
+    ],
+    "credentials": [
+      {
+        "type": "password",
+        "secretData": "{\"value\": \"WdbjCePpZCxlyXo7ioYefIkoJgAHmjFh2oQzEDgVQIJYuLaguDLOZR2Ta6EKQoYd8ErRMwFbpqjVKXfgp79oxA==\", \"salt\": \"XKPtLVQZ1VMklBXqxMU06Q==\", \"additionalParameters\": {}}",
+        "credentialData": "{\"hashIterations\": 210000, \"algorithm\": \"pbkdf2-sha512\", \"additionalParameters\": {}}"
+      }
+    ]
+  }
+]

@@ -1,3 +1,6 @@
 # No identity provider at all: the chart renders, and NOTES warns that the API answers 401.
+host: cenodia.test
 keycloak:
   enabled: false
+imagePullSecrets:
+  - name: cenodia-pull

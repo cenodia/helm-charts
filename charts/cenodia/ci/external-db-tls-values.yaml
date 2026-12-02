@@ -1,0 +1,24 @@
+# An external PostgreSQL over verified TLS for the gateway and for Keycloak (cenodia 1.18 and
+# later), and the break-glass admin key from a Secret.
+host: cenodia.test
+postgresql:
+  enabled: false
+externalDatabase:
+  host: db.test
+  existingSecret: cenodia-db
+  sslMode: verify-full
+  sslRootCert:
+    existingSecret: cenodia-db-ca
+keycloak:
+  host: auth.cenodia.test
+  database:
+    host: db.test
+    existingSecret: cenodia-keycloak-db
+    sslMode: verify-full
+    sslRootCert:
+      existingSecret: cenodia-db-ca
+gateway:
+  adminApiKey:
+    existingSecret: cenodia-breakglass
+imagePullSecrets:
+  - name: cenodia-pull

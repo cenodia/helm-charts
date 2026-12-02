@@ -1,4 +1,5 @@
 # Keycloak off, an external OpenID Connect provider.
+host: cenodia.test
 keycloak:
   enabled: false
 oidc:
@@ -8,3 +9,5 @@ oidc:
 roleGroups:
   ADMIN: /cenodia-admins
   MEMBER: /cenodia-users
+imagePullSecrets:
+  - name: cenodia-pull

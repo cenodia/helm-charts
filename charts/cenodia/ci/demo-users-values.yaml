@@ -1,0 +1,6 @@
+# Local mode with the two demo accounts (admin / adminpass, user / userpass) for a quick try.
+imageCredentials:
+  dockerconfigjson: '{"auths":{"registry.example.test":{"auth":"dXNlcjpwYXNz"}}}'
+local:
+  demoUsers:
+    enabled: true

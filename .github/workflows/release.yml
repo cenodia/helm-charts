@@ -1,0 +1,109 @@
+name: release
+
+# Publishes the chart to the GitHub Container Registry as an OCI artifact when a tag
+# chart-v<version> is pushed: oci://ghcr.io/<owner>/charts/cenodia (for this repository
+# oci://ghcr.io/cenodia/charts/cenodia). The tag must equal `version` in
+# charts/cenodia/Chart.yaml, and a published version is never overwritten. Only the
+# workflow's own GITHUB_TOKEN is used; no other secret or variable.
+
+on:
+  push:
+    tags: ["chart-v*"]
+
+permissions:
+  contents: read
+
+# Two tags pushed at once publish one after the other, never in parallel.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  HELM_VERSION: v3.18.4
+  KUBECONFORM_VERSION: v0.8.0
+
+jobs:
+  validate:
+    name: validate the chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false # no token left in .git/config
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Install PyYAML (used by hack/check-refs.py)
+        run: pip install --disable-pip-version-check pyyaml==6.0.2
+
+      - name: Install kubeconform
+        run: |
+          set -euo pipefail
+          base="https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}"
+          curl -fsSLO "${base}/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO "${base}/CHECKSUMS"
+          grep ' kubeconform-linux-amd64.tar.gz$' CHECKSUMS | sha256sum -c -
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
+
+      - name: Tag matches the chart version
+        run: hack/check-chart-tag.sh
+
+      - name: Lint, render and validate every combination
+        run: hack/validate.sh
+
+  publish:
+    name: publish the chart
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io with GITHUB_TOKEN
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false # no token left in .git/config
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Tag matches the chart version
+        id: version
+        run: |
+          set -euo pipefail
+          echo "version=$(hack/check-chart-tag.sh)" >> "$GITHUB_OUTPUT"
+          # OCI repository names are lower case.
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      # 404 is the only answer that lets the publish go on; a refused token or a network
+      # error stops it, so an auth problem can never pass as "not published yet".
+      - name: Refuse to overwrite a published version
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_SCOPE: pull,push
+          OWNER: ${{ steps.version.outputs.owner }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: hack/check-chart-unpublished.sh ghcr.io "${OWNER}/charts/cenodia" "${VERSION}"
+
+      - name: Log in to ghcr.io
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "${TOKEN}" | helm registry login ghcr.io --username "${ACTOR}" --password-stdin
+
+      - name: Package and push
+        env:
+          OWNER: ${{ steps.version.outputs.owner }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          helm package charts/cenodia --destination "${RUNNER_TEMP}/pkg"
+          helm push "${RUNNER_TEMP}/pkg/cenodia-${VERSION}.tgz" "oci://ghcr.io/${OWNER}/charts"

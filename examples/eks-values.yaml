@@ -1,0 +1,93 @@
+# cenodia on Amazon EKS
+#
+#   Exposure   the AWS Load Balancer Controller: one internet-facing ALB in IP mode for both
+#              paths of the host, TLS from AWS Certificate Manager on the ALB.
+#   Database   Amazon RDS for PostgreSQL over verified TLS (cenodia 1.18 and later; RDS for
+#              PostgreSQL 15 and later refuses plain connections by default).
+#   Redis      Amazon ElastiCache (Valkey or Redis OSS, cluster mode disabled) with in-transit
+#              encryption: REDIS_URL is rediss://... (cenodia 1.18 and later).
+#              The server certificate chains to a public root (Amazon Trust Services), so no
+#              externalRedis.sslRootCert is needed.
+#   Sign-in    Amazon Cognito instead of the bundled Keycloak.
+#
+# Before the install (outside this chart):
+#   - Secrets in the namespace: cenodia-pull (registry credential), cenodia-license (LICENSE_KEY),
+#     cenodia-db (key password), rds-ca (key ca.crt: the RDS CA bundle, global-bundle.pem),
+#     cenodia-redis (key url), cenodia-metrics.
+#   - A Cognito user pool with an app client (public, authorization code with PKCE, callback URL
+#     https://ai.example.org/auth/callback, sign-out URL https://ai.example.org) and a group for
+#     the first administrators. Put yourself into that group before the first sign-in.
+#   - The ACM certificate for the host. NetworkPolicy needs the network policy agent of the
+#     Amazon VPC CNI.
+# Then: helm install cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f eks-values.yaml
+
+host: ai.example.org                    # = the domain of your license
+license:
+  existingSecret: cenodia-license
+imagePullSecrets:
+  - name: cenodia-pull
+metrics:
+  existingSecret: cenodia-metrics
+
+keycloak:
+  enabled: false
+oidc:
+  issuer: https://cognito-idp.eu-central-1.amazonaws.com/eu-central-1_EXAMPLE
+  audience: 1example23456789abcdefghij  # the app client id: the ID token's aud
+  clientId: 1example23456789abcdefghij
+  tokenType: id                         # Cognito puts the groups into the ID token
+  groupsClaim: cognito:groups
+roleGroups:
+  OWNER: cenodia-owners                 # Cognito group names, as the token carries them
+  ADMIN: cenodia-admins
+  MEMBER: cenodia-users
+
+postgresql:
+  enabled: false
+externalDatabase:
+  host: cenodia.cluster-example.eu-central-1.rds.amazonaws.com
+  existingSecret: cenodia-db
+  sslMode: verify-full
+  sslRootCert:
+    existingSecret: rds-ca
+
+gateway:
+  replicaCount: 2
+  pdb:
+    enabled: true
+  service:
+    annotations:
+      # The ALB checks each target group; the gateway's liveness path answers 200.
+      alb.ingress.kubernetes.io/healthcheck-path: /healthz
+  extraEnv:
+    - name: REDIS_URL
+      valueFrom:
+        secretKeyRef: {name: cenodia-redis, key: url}
+
+dashboard:
+  replicaCount: 2
+  pdb:
+    enabled: true
+
+ingress:
+  enabled: true
+  className: alb
+  tls:
+    enabled: false                      # TLS ends at the ALB (ACM), not in a Kubernetes Secret
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:eu-central-1:111111111111:certificate/00000000-0000-0000-0000-000000000000
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/success-codes: 200-399
+    # Long streamed answers and large uploads: an idle timeout of an hour.
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=3600
+
+networkPolicy:
+  # The ALB in IP mode reaches the pods from its own addresses in the subnets it runs in. List those
+  # subnets, not the whole VPC: with the Amazon VPC CNI every pod has a VPC address too, so a VPC-wide
+  # ipBlock would admit all pods.
+  allowFrom:
+    - ipBlock: {cidr: 10.0.0.0/24}      # the ALB's public subnet in the first zone
+    - ipBlock: {cidr: 10.0.1.0/24}      # ... in the second zone
