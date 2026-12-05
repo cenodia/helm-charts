@@ -548,6 +548,12 @@ entra:
   clientSecret: ""
   existingSecret: ""
   existingSecretKey: ENTRA_CLIENT_SECRET
+  # -- ENTRA_GROUP_OVERAGE_LOOKUP (cenodia 1.21 or later). `obo` resolves the groups of a user whose
+  # token carries no `groups` claim because they are in too many groups (Entra's group overage):
+  # the gateway exchanges the user's token on behalf of the user with the client secret above and
+  # asks Microsoft Graph (delegated `User.Read`, no new permission). Empty or `off`: such a user's
+  # groups stay unknown and no role group applies. Needs a GUID `tenantId` and a client secret.
+  groupOverageLookup: ""
 
 # -- Group (as it appears in the token's `groups` claim) that maps to a gateway role
 # (OIDC_ROLE_GROUP_<ROLE>). Upper-case role names only: OWNER, ADMIN, DEVELOPER, MEMBER,
