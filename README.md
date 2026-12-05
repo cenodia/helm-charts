@@ -298,6 +298,7 @@ The full list, with comments, is in [`charts/cenodia/values.yaml`](charts/cenodi
 | `keycloak.exposeAdminConsole` | `false` | Publish only `/realms` and `/resources`; the admin console stays behind `kubectl port-forward`. |
 | `keycloak.initialUser.*` | enabled, user `owner` | First user in the realm, role Owner. |
 | `oidc.*`, `entra.*`, `roleGroups` | empty | Your own identity provider when Keycloak is off. Entra needs `entra.tenantId` and `entra.clientId` (one app registration). |
+| `entra.groupOverageLookup` | `""` (off) | `obo` resolves the groups of Entra users in too many groups (no `groups` claim in their token) through Microsoft Graph, with `entra.clientSecret` or `entra.existingSecret`. cenodia 1.21 or later. |
 | `ingress.*`, `httpRoute.*` | off | Exposure on a real host (refused in local mode). |
 | `exposure.gatewayPaths`, `exposure.extraGatewayPaths` | see below | Paths sent to the gateway. |
 | `networkPolicy.enabled`, `networkPolicy.allowFrom` | `true`, `[]` | Ingress NetworkPolicies (needs a CNI that enforces them). |
@@ -320,7 +321,7 @@ The gateway is configured through environment variables. The chart sets the ones
 | `DB_BACKEND`, `DATABASE_URL`, `DATABASE_SSL_ROOT_CERT` | `postgresql.*` or `externalDatabase.*` |
 | `REDIS_URL`, `REDIS_SSL_ROOT_CERT` | `redis.enabled`, `externalRedis.sslRootCert.*` |
 | `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_GROUPS_CLAIM` | `keycloak.*` or `oidc.*` |
-| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | `entra.*` |
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`, `ENTRA_GROUP_OVERAGE_LOOKUP` | `entra.*` |
 | `OIDC_ROLE_GROUP_<ROLE>`, `DEVELOPER_ROLE_ENABLED` | `roleGroups` |
 
 The dashboard gets `NEXT_PUBLIC_API_URL` and its sign-in variables (`NEXT_PUBLIC_AUTH_PROVIDER`, `NEXT_PUBLIC_OIDC_*` or `NEXT_PUBLIC_ENTRA_*`) from the same values, and `COMPANION_MANIFEST_URL` from `dashboard.companionManifestUrl`.
@@ -442,7 +443,7 @@ One app registration serves the dashboard and the API. The dashboard sends its I
 In the app registration:
 
 1. Add the platform **Single-page application** with the redirect URI `https://<host>/auth/callback`. Register `https://<host>` as well: people return there after signing out.
-2. Under **Token configuration**, add a groups claim. Entra then writes the object ids of the groups into the token, and `roleGroups` takes those ids. Let the registration emit only the groups assigned to it (`groupMembershipClaims: ApplicationGroup`): above about 200 groups Entra leaves the list out of the token, and a role that comes from a group is then lost.
+2. Under **Token configuration**, add a groups claim. Entra then writes the object ids of the groups into the token, and `roleGroups` takes those ids. Let the registration emit only the groups assigned to it (`groupMembershipClaims: ApplicationGroup`): above about 200 groups Entra leaves the list out of the token, and a role that comes from a group is then lost. From cenodia 1.21, `entra.groupOverageLookup: obo` fetches such a user's groups from Microsoft Graph instead; it needs the client secret of point 3 and no further permission.
 3. Only for MCP on-behalf-of and the MCP login: a client secret (`entra.existingSecret`), a redirect URI of the type **Web** (`https://<host>/mcp/oauth/callback`) and the delegated scope `access_user` under `api://<client id>`.
 
 The details are in the gateway documentation: [Microsoft Entra ID](https://docs.cenodia.io/de/betrieb/identity-provider-entra/) and [MCP login](https://docs.cenodia.io/de/administration/mcp-login/) (in German).
@@ -592,6 +593,13 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - The Keycloak realm is imported only on the first start; later values changes do not alter it.
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
+
+### Release notes: chart 1.1.0 (cenodia 1.21.0)
+
+- The default image tag is `v1.21.0`; it includes cenodia 1.20.1.
+- New value `entra.groupOverageLookup` (`ENTRA_GROUP_OVERAGE_LOOKUP`), off by default. With `obo` the gateway resolves the groups of an Entra user whose token carries no `groups` claim because they are in too many groups, through Microsoft Graph with the app's client secret (delegated `User.Read`, no new permission). The chart refuses `obo` without `entra.clientSecret` or `entra.existingSecret`. See [Microsoft Entra ID](#microsoft-entra-id).
+- From cenodia 1.21 the gateway reads PDF and Office files in short-lived worker processes of its own binary, at most two per pod at a time. The 1 GiB gateway limit of both presets leaves room for them. If you set your own `gateway.resources` with a tight memory limit (512 MiB), give it some headroom: at the limit the kernel ends the worker first, never the gateway, and the file is answered with a note that it could not be read right now.
+- No other value changed. A rollback to chart 1.0.0 (cenodia 1.20.0) is possible; the gateway's rollback floor stays at 1.19.
 
 ### Release notes: chart 1.0.0 (cenodia 1.20.0)
 

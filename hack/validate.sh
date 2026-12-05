@@ -199,6 +199,15 @@ expect_render "with host=localhost only 127.0.0.1 is another name" \
 expect_render "Entra uses one client id for the gateway and the dashboard" \
   "env:gateway:ENTRA_CLIENT_ID=11111111-1111-1111-1111-111111111111 env:dashboard:NEXT_PUBLIC_ENTRA_CLIENT_ID=11111111-1111-1111-1111-111111111111" \
   -f "$chart/ci/entra-values.yaml"
+# Entra group overage (cenodia 1.21): off unless set, and `obo` needs the app's client secret.
+expect_render "no group overage lookup by default" "noenv:gateway:ENTRA_GROUP_OVERAGE_LOOKUP" \
+  -f "$chart/ci/entra-values.yaml"
+expect_render "the group overage lookup through Graph" "env:gateway:ENTRA_GROUP_OVERAGE_LOOKUP=obo" \
+  -f "$chart/ci/entra-values.yaml" --set entra.groupOverageLookup=obo
+expect_failure "the group overage lookup without a client secret" "needs the app's client secret" \
+  -f "$chart/ci/entra-values.yaml" --set entra.groupOverageLookup=obo --set entra.clientSecret=
+expect_failure "an unknown group overage mode" "groupOverageLookup" \
+  -f "$chart/ci/entra-values.yaml" --set entra.groupOverageLookup=graph
 # The demo accounts carry public passwords: off by default, local mode only.
 echo "== the demo accounts file matches its passwords"
 python3 hack/demo-users.py || failed=1
