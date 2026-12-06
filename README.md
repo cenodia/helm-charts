@@ -594,9 +594,9 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
-### Release notes: chart 1.1.0 (cenodia 1.21.0)
+### Release notes: chart 1.1.0 (cenodia 1.21.1)
 
-- The default image tag is `v1.21.0`; it includes cenodia 1.20.1.
+- The default image tag is `v1.21.1`; it includes cenodia 1.20.1 and 1.21.0.
 - New value `entra.groupOverageLookup` (`ENTRA_GROUP_OVERAGE_LOOKUP`), off by default. With `obo` the gateway resolves the groups of an Entra user whose token carries no `groups` claim because they are in too many groups, through Microsoft Graph with the app's client secret (delegated `User.Read`, no new permission). The chart refuses `obo` without `entra.clientSecret` or `entra.existingSecret`. See [Microsoft Entra ID](#microsoft-entra-id).
 - From cenodia 1.21 the gateway reads PDF and Office files in short-lived worker processes of its own binary, at most two per pod at a time. The 1 GiB gateway limit of both presets leaves room for them. If you set your own `gateway.resources` with a tight memory limit (512 MiB), give it some headroom: at the limit the kernel ends the worker first, never the gateway, and the file is answered with a note that it could not be read right now.
 - No other value changed. A rollback to chart 1.0.0 (cenodia 1.20.0) is possible; the gateway's rollback floor stays at 1.19.
