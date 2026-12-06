@@ -219,6 +219,13 @@ spec:
                   name: {{ default (printf "%s-entra" (include "cenodia.fullname" .)) .Values.entra.existingSecret }}
                   key: {{ .Values.entra.existingSecretKey }}
             {{- end }}
+            {{- with .Values.entra.groupOverageLookup }}
+            {{- if and (eq . "obo") (not (or $.Values.entra.clientSecret $.Values.entra.existingSecret)) }}
+            {{- fail "entra.groupOverageLookup=obo needs the app's client secret: set entra.clientSecret or entra.existingSecret" }}
+            {{- end }}
+            - name: ENTRA_GROUP_OVERAGE_LOOKUP
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- $groups := dict }}
             {{- if eq $authMode "keycloak" }}
