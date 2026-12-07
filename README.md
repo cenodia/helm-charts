@@ -594,11 +594,12 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
-### Release notes: chart 1.1.1 (cenodia 1.21.2)
+### Release notes: chart 1.1.1 (cenodia 1.21.3)
 
-- The default image tag is `v1.21.2`.
+- The default image tag is `v1.21.3`; it includes cenodia 1.21.2.
+- cenodia 1.21.3: a router's Decision has the setting "When a model fails" (`on_failure`: stronger first, cheaper first, or no failover). New auto routers fail over to a cheaper model first; existing flows keep failing over to a stronger one. A model that just failed (a `429`, an outage) is passed over by the routers of the pod for a while before one request probes it again. No value changed.
 - cenodia 1.21.2: a routed model (`auto`) that fails after its `200` but before its first content is now skipped, and the router picks another model, instead of the client getting the error. The response head therefore comes with the first content, at most 45 seconds after the chosen model's `200`; the hour-long read timeout recommended under [Timeouts and size](#swap-a-component) covers it.
-- No value changed. A rollback to chart 1.1.0 (cenodia 1.21.1) is possible.
+- No value changed. A rollback to chart 1.1.0 (cenodia 1.21.1) is possible; cenodia 1.21.1 ignores the new setting and drops it when it saves a flow.
 
 ### Release notes: chart 1.1.0 (cenodia 1.21.1)
 
