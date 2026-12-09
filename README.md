@@ -594,9 +594,10 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
-### Release notes: chart 1.2.0 (cenodia 1.22.0)
+### Release notes: chart 1.2.0 (cenodia 1.22.1)
 
-- The default image tag is `v1.22.0`.
+- The default image tag is `v1.22.1`; it includes cenodia 1.22.0.
+- Google's Nano Banana 3 (`gemini-nano-banana-3`) is in the Vertex model list. Google serves it in the `global` location only, so it needs a Gemini provider with the region `global`. The gateway image takes Debian's glibc and util-linux fixes.
 - Files and batches belong to the person who created them; Owner and Admin users see all of them. A file or batch created before 1.22.0, or outside the gateway, is visible to Owner and Admin users only. Each line of a batch input file names the provider's model id or deployment name, and a batch is checked against the caller's budget when it is created.
 - Provider-run tools need an opt-in tag on the model: `provider_mcp` for provider-side MCP servers and connectors, `azure_on_your_data` for Azure On Your Data. Without the tag such a request is refused.
 - Realtime sockets have limits per pod. If the defaults do not fit, set them in `gateway.env`: `REALTIME_IDLE_TIMEOUT_SECS` (300), `REALTIME_MAX_SESSION_SECS` (3600), `REALTIME_MAX_SOCKETS_PER_KEY` (16) and `REALTIME_MAX_MESSAGE_BYTES` (16 MiB). `0` switches one of the first three off; `0` for the message size uses the body limit. The hour-long read timeout recommended under [Timeouts and size](#swap-a-component) matches the session limit.
