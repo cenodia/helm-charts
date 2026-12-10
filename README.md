@@ -594,6 +594,15 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.3.0 (cenodia 1.23.0)
+
+- The default image tag is `v1.23.0`. No chart value changed.
+- AI Prices are reached with the gateway's licence only (the `ai-prices` entitlement); a `PRICE_OF_AI_API_TOKEN` in `gateway.env` is ignored with one warning at start-up.
+- Optional: `AUDIT_LOG_STDOUT=true` in `gateway.env` also writes every audit row as one JSON line (`"log_type":"audit"`) to stdout, for a log collector. Off by default.
+- New metrics on `/metrics`: `agentic_gateway_time_to_first_token_seconds` and the budget gauges `agentic_gateway_budget_used_ratio` and `agentic_gateway_budget_limit_microdollars`. Existing metrics are unchanged.
+- Responses carry `X-Gateway-Deployment-Id` and `X-Gateway-Upstream-Ms`, and `X-Gateway-Attempted` when a fallback took part or a request failed. A proxy in front of the gateway passes them through like the other `X-Gateway-*` headers.
+- A rollback to chart 1.2.0 (cenodia 1.22.1) needs no steps.
+
 ### Release notes: chart 1.2.0 (cenodia 1.22.1)
 
 - The default image tag is `v1.22.1`; it includes cenodia 1.22.0.
