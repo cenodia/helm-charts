@@ -594,6 +594,14 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.3.1 (cenodia 1.23.1)
+
+- The default image tag is `v1.23.1`, a patch of 1.23.0. No chart value changed.
+- With `AUDIT_LOG_STDOUT=true`, the failed-request audit rows (401, 402, 403, 429, 5xx) are printed as well, so a log collector sees more lines. Guardrail decisions stay in the guardrail audit.
+- `502`, `504`, `524` and `408` answers are no longer retried on embeddings, audio, OCR, moderations, token counts and the native Gemini routes.
+- `X-Gateway-Deployment-Id` and `X-Gateway-Attempted` carry whole deployment ids (up to 200 characters) with cloud account ids redacted; flow answers carry neither.
+- A rollback to chart 1.3.0 (cenodia 1.23.0) or 1.2.0 (cenodia 1.22.1) needs no steps.
+
 ### Release notes: chart 1.3.0 (cenodia 1.23.0)
 
 - The default image tag is `v1.23.0`. No chart value changed.
