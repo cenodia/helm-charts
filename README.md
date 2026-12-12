@@ -340,6 +340,18 @@ gateway:
       valueFrom: {secretKeyRef: {name: cenodia-redis, key: url}}
 ```
 
+**Optional in cenodia 1.24** (all off or at their old behaviour by default; set them only once every pod runs 1.24):
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_AUTH` | `password` (default), `entra` or `gcp`: sign in to PostgreSQL with an Entra or Cloud SQL IAM token instead of a stored password, see "Database". |
+| `COSMOS_AUTH`, `MONGO_AUTH` | `key` or `entra`, and `uri` or `entra`: Cosmos DB with an Entra token, MongoDB or Azure DocumentDB with MONGODB-OIDC (`tls=true` in `MONGO_URI`). |
+| `DB_ENTRA_CLIENT_ID`, `COSMOS_ENTRA_SCOPE`, `DATABASE_ENTRA_SCOPE`, `MONGO_ENTRA_SCOPE` | The user-assigned managed identity and the token audience of the three switches above; the defaults suit the public Azure cloud. |
+| `KEYCLOAK_DEPROVISION` | `off` (default), `report` or `on`: the gateway asks the Keycloak realm of `OIDC_ISSUER` and revokes the keys of people who are disabled or gone. `report` only logs and audits. It needs `KEYCLOAK_DEPROVISION_CLIENT_ID` and `KEYCLOAK_DEPROVISION_CLIENT_SECRET` (a confidential realm client whose service account holds `view-users`; take the secret from a Secret with `gateway.extraEnv`), and Keycloak 26.6 or later. The bundled Keycloak has no such client unless you create it. |
+| `KEYCLOAK_DEPROVISION_INTERVAL_SECS`, `KEYCLOAK_DEPROVISION_MAX_PER_RUN` | Check interval (default `3600`, at least `300`) and the number of people one run may cut before it cuts nobody (default `5`, or 10 % of those checked if more). |
+| `LANGFUSE_EXPORT`, `LANGFUSE_PROJECT_ID` | Langfuse now receives OpenTelemetry. `LANGFUSE_EXPORT=legacy` keeps the old ingestion events for a self-hosted Langfuse older than v3.22; `LANGFUSE_PROJECT_ID` skips the project lookup. |
+| `GUARDRAILS_STREAM_SECTION_BYTES`, `GUARDRAILS_STREAM_CHECK_TIMEOUT_MS` | Section size (`256` to `65536`, default `2048`) and the bound of one remote check (`100` to `60000`, default `5000`) of a streamed answer a guardrail policy holds back. A value outside the range stops the gateway at start. |
+
 What each variable does, and the settings that live in a `config.yaml` (`CONFIG_FILE`, mounted with `gateway.extraVolumes`), is described in the gateway documentation, starting at [Konfiguration](https://docs.cenodia.io/de/betrieb/konfiguration/) (in German). Do not repeat a variable from the table in `gateway.env`: the pod would then carry it twice. Change the value it comes from instead.
 
 ## Database
@@ -374,6 +386,8 @@ keycloak:
 ```
 
 TLS: see [Swap a component](#swap-a-component). Before cenodia 1.18 the gateway connects without TLS, so leave `externalDatabase.sslMode` empty there. Use a password without URL-special characters, or pass the whole URL with `existingSecretUrlKey` (and put `sslmode` into it). The gateway runs its schema migrations itself at start-up. If `postgresql.enabled` is false and neither `externalDatabase` nor `DB_BACKEND` is set, the chart stops with an error: the gateway would otherwise fall back to Cosmos DB and exit.
+
+**Passwordless sign-in (cenodia 1.24).** The gateway can reach its database without a stored password. Set the switch in `gateway.env`: `DATABASE_AUTH: entra` (Azure Database for PostgreSQL) or `gcp` (Cloud SQL IAM), `COSMOS_AUTH: entra` or `MONGO_AUTH: entra` (see "Gateway settings"). The pod needs the cloud identity: give it an existing ServiceAccount with `gateway.serviceAccountName` and the pod label your platform expects in `gateway.podLabels` (on AKS `azure.workload.identity/use: "true"`; the ServiceAccount carries the `azure.workload.identity/client-id` annotation and you create it yourself). The chart does not create a ServiceAccount and keeps the API token unmounted; workload identity needs only the projected token its webhook adds. The chart's `externalDatabase.*` parts always put a password into `DATABASE_URL`, so for PostgreSQL pass the whole URL without a password through `existingSecretUrlKey` (for example `postgres://cenodia-identity@db.example.internal:5432/cenodia?sslmode=verify-full`). With Cosmos DB on Entra the gateway cannot create containers: create them before the upgrade (`docker run --rm <gateway image> cosmos-catalog` lists them). The example is `charts/cenodia/ci/passwordless-db-values.yaml`.
 
 **MongoDB or Cosmos DB.** The chart does not template them. Turn the bundled database off and set the gateway's own variables:
 
@@ -593,6 +607,17 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - The Keycloak realm is imported only on the first start; later values changes do not alter it.
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
+
+### Release notes: chart 1.4.0 (cenodia 1.24.0)
+
+- The default image tag is `v1.24.0`. No default value changed, so an existing values file renders the same except for the image tag.
+- New optional gateway variables, all unset by default and set through `gateway.env` or `gateway.extraEnv`: `DATABASE_AUTH`, `COSMOS_AUTH`, `MONGO_AUTH`, `DB_ENTRA_CLIENT_ID`, `COSMOS_ENTRA_SCOPE`, `DATABASE_ENTRA_SCOPE`, `MONGO_ENTRA_SCOPE` (passwordless database sign-in, see "Database"), `KEYCLOAK_DEPROVISION*`, `LANGFUSE_EXPORT`, `LANGFUSE_PROJECT_ID`, `GUARDRAILS_STREAM_SECTION_BYTES` and `GUARDRAILS_STREAM_CHECK_TIMEOUT_MS` (see "Gateway settings"). They need no template change; `values.yaml` lists them as comments.
+- Langfuse receives OpenTelemetry by default now. A self-hosted Langfuse older than v3.22 needs `LANGFUSE_EXPORT: legacy`.
+- Automatic prompt caching is on for Claude models without a setting; switch it off per model under Settings.
+- With `HOOK_TRUSTED_PROXY_HOPS` set, IP allowlists of API keys read the caller only from `X-Forwarded-For` and refuse a request without one. Behind the chart's ingress set it to the number of proxies in front of the gateway.
+- Entra ID and Okta can provision people over SCIM at `/api/v1/scim/v2`; the route needs no chart value.
+- Add Keycloak agent federations, new agent restrictions and the other stored 1.24 fields only after every pod runs 1.24: a 1.23 pod that saves such a document drops the new fields.
+- A rollback to chart 1.3.1 (cenodia 1.23.1) or 1.3.0 (cenodia 1.23.0) needs no chart steps; pause a SCIM provisioning job first, because a 1.23 pod answers 404 there.
 
 ### Release notes: chart 1.3.1 (cenodia 1.23.1)
 

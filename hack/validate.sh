@@ -27,6 +27,7 @@ combos=(
   "real-host:$chart/ci/real-host-values.yaml"
   "external-db:$chart/ci/external-db-values.yaml"
   "external-db-url:$chart/ci/external-db-url-values.yaml"
+  "passwordless-db:$chart/ci/passwordless-db-values.yaml"
   "external-db-password:$chart/ci/external-db-password-values.yaml"
   "external-db-tls:$chart/ci/external-db-tls-values.yaml"
   "external-oidc:$chart/ci/external-oidc-values.yaml"

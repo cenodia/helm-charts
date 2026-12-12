@@ -156,7 +156,19 @@ gateway:
   # Required when you render with `helm template` (Argo CD, Flux post-render), because
   # `lookup` does not work there and the values would change on every sync.
   existingSecret: ""
-  # -- Extra environment, as a map. Plain values only.
+  # -- Extra environment, as a map. Plain values only. Optional cenodia 1.24 settings, all off by
+  # default (see the README, "Gateway settings" and "Database"):
+  #   DATABASE_AUTH: entra            # or gcp: PostgreSQL sign-in with a cloud token, no stored password
+  #   COSMOS_AUTH: entra              # Cosmos DB with an Entra token instead of COSMOS_KEY
+  #   MONGO_AUTH: entra               # MongoDB or Azure DocumentDB with MONGODB-OIDC (tls=true in MONGO_URI)
+  #   DB_ENTRA_CLIENT_ID: ""          # a user-assigned managed identity for the three switches above
+  #   KEYCLOAK_DEPROVISION: report    # off (default), report or on; needs the two CLIENT variables, set from a Secret in extraEnv
+  #   KEYCLOAK_DEPROVISION_INTERVAL_SECS: "3600"
+  #   KEYCLOAK_DEPROVISION_MAX_PER_RUN: "5"
+  #   LANGFUSE_EXPORT: legacy         # only for a self-hosted Langfuse older than v3.22
+  #   LANGFUSE_PROJECT_ID: ""
+  #   GUARDRAILS_STREAM_SECTION_BYTES: "2048"       # 256 to 65536
+  #   GUARDRAILS_STREAM_CHECK_TIMEOUT_MS: "5000"    # 100 to 60000
   env: {}
   # -- Extra environment, as a list of EnvVar objects (valueFrom allowed).
   extraEnv: []
