@@ -608,6 +608,14 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.4.1 (cenodia 1.24.1)
+
+- The default image tag is `v1.24.1`, a patch of 1.24.0. No chart value changed, so an existing values file renders the same except for the image tag.
+- 1.24.1 fixes tool calls streamed through the Responses API (`/v1/flows/responses`, and `/v1/responses` for models without a native Responses API): since 1.24.0 their first event carried pre-filled arguments, which agent clients rejected. Update from 1.24.0 promptly.
+- `dashboard.companionManifestUrl` (`COMPANION_MANIFEST_URL`) may name the `latest/` folder of either companion channel, `.../aigw/latest/companion-releases.json` or `.../cenodia/latest/companion-releases.json`. With a manifest that has a `cenodia` channel, the install scripts and the devices page offer the `cenodia` companion; any other manifest behaves as before.
+- A request that names an advisor model outside the caller's model access now answers `403 model_not_allowed`.
+- A rollback to chart 1.4.0 (cenodia 1.24.0) needs no steps. Nothing new is stored.
+
 ### Release notes: chart 1.4.0 (cenodia 1.24.0)
 
 - The default image tag is `v1.24.0`. No default value changed, so an existing values file renders the same except for the image tag.

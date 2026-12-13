@@ -262,7 +262,9 @@ dashboard:
     tag: ""
     digest: ""
   replicaCount: 1
-  # -- Optional COMPANION_MANIFEST_URL (the public companion release manifest).
+  # -- Optional COMPANION_MANIFEST_URL (the public companion release manifest). It may name
+  # the latest/ folder of either channel: .../aigw/latest/companion-releases.json or
+  # .../cenodia/latest/companion-releases.json.
   companionManifestUrl: ""
   env: {}
   extraEnv: []
