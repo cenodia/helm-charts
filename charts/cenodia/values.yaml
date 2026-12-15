@@ -169,6 +169,7 @@ gateway:
   #   LANGFUSE_PROJECT_ID: ""
   #   GUARDRAILS_STREAM_SECTION_BYTES: "2048"       # 256 to 65536
   #   GUARDRAILS_STREAM_CHECK_TIMEOUT_MS: "5000"    # 100 to 60000
+  #   GEMINI_CLI_SETUPS_ENABLED: "true"  # cenodia 1.25: Gemini CLI tool setups; only where no rollback to 1.24 is planned
   env: {}
   # -- Extra environment, as a list of EnvVar objects (valueFrom allowed).
   extraEnv: []
