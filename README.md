@@ -351,6 +351,7 @@ gateway:
 | `KEYCLOAK_DEPROVISION_INTERVAL_SECS`, `KEYCLOAK_DEPROVISION_MAX_PER_RUN` | Check interval (default `3600`, at least `300`) and the number of people one run may cut before it cuts nobody (default `5`, or 10 % of those checked if more). |
 | `LANGFUSE_EXPORT`, `LANGFUSE_PROJECT_ID` | Langfuse now receives OpenTelemetry. `LANGFUSE_EXPORT=legacy` keeps the old ingestion events for a self-hosted Langfuse older than v3.22; `LANGFUSE_PROJECT_ID` skips the project lookup. |
 | `GUARDRAILS_STREAM_SECTION_BYTES`, `GUARDRAILS_STREAM_CHECK_TIMEOUT_MS` | Section size (`256` to `65536`, default `2048`) and the bound of one remote check (`100` to `60000`, default `5000`) of a streamed answer a guardrail policy holds back. A value outside the range stops the gateway at start. |
+| `GEMINI_CLI_SETUPS_ENABLED` | cenodia 1.25+: `true` lets admins create Gemini CLI tool setups. Unset (default), they are not offered. cenodia 1.24 cannot read a stored Gemini CLI setup, so set it only where no rollback to 1.24 is planned. |
 
 What each variable does, and the settings that live in a `config.yaml` (`CONFIG_FILE`, mounted with `gateway.extraVolumes`), is described in the gateway documentation, starting at [Konfiguration](https://docs.cenodia.io/de/betrieb/konfiguration/) (in German). Do not repeat a variable from the table in `gateway.env`: the pod would then carry it twice. Change the value it comes from instead.
 
@@ -607,6 +608,15 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - The Keycloak realm is imported only on the first start; later values changes do not alter it.
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
+
+### Release notes: chart 1.5.0 (cenodia 1.25.0)
+
+- The default image tag is `v1.25.0`. No default value changed, so an existing values file renders the same except for the image tag.
+- New in cenodia 1.25: video generation with Veo on `/v1/videos`, Gemini and Imagen images through the OpenAI Images API, Gemini transcription, auto routers with up to ten tiers, and the gateway side of the cenodia companion 1.0.
+- The gateway creates two new containers or tables at start (`api-job-bookings`, `video-jobs`); no manual migration step.
+- `videos` is now a reserved access-group slug. Rename an access group with that slug before the upgrade.
+- Gemini CLI tool setups are off unless `gateway.env.GEMINI_CLI_SETUPS_ENABLED` is `"true"`. Set it only where no rollback to cenodia 1.24 is planned.
+- A rollback to chart 1.4.1 (cenodia 1.24.1) needs no steps as long as no Gemini CLI setup and no auto-router tier scale was saved. cenodia 1.24.1 ignores the new containers.
 
 ### Release notes: chart 1.4.1 (cenodia 1.24.1)
 
