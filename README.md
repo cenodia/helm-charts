@@ -609,10 +609,11 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
-### Release notes: chart 1.5.1 (cenodia 1.25.1)
+### Release notes: chart 1.5.1 (cenodia 1.25.2)
 
-- The default image tag is `v1.25.1`, a patch of 1.25.0. No chart value changed, so an existing values file renders the same except for the image tag.
-- 1.25.1 fixes the `/v1/videos` job finalizer on Cosmos DB. Its read of every tenant's open and expired jobs was refused by Cosmos, so a finished job nobody polled was not booked, and expired jobs were not removed. MongoDB and PostgreSQL were not affected.
+- The default image tag is `v1.25.2`, a patch of 1.25.0. No chart value changed, so an existing values file renders the same except for the image tag. cenodia 1.25.1 has no images, so this chart skips it.
+- 1.25.2 fixes the `/v1/videos` job finalizer on Cosmos DB. Its read of every tenant's open and expired jobs was refused by Cosmos, so a finished job nobody polled was not booked, and expired jobs were not removed. MongoDB and PostgreSQL were not affected.
+- The backend image upgrades the `login` and `passwd` packages (CVE-2026-150246).
 - A rollback to chart 1.5.0 (cenodia 1.25.0) needs no steps. Nothing new is stored.
 
 ### Release notes: chart 1.5.0 (cenodia 1.25.0)
