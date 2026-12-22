@@ -609,6 +609,15 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.6.0 (cenodia 1.26.0)
+
+- The default image tag is `v1.26.0`. No chart value changed and no environment variable is new, so an existing values file renders the same except for the image tag.
+- New in cenodia 1.26: guardrail decision checks and request checks, a review queue and a test bench for policies, Claude Opus and Sonnet 5.6, Gemini price steps and Live billing, background jobs on the Responses API for GPT-6.3 Astra, a web ticket and built-in templates for the cenodia companion, and MCP auto-connect for Claude.
+- Background jobs are off until an admin turns on "Background jobs" for a model. They run on OpenAI only; the Azure OpenAI path is locked in this release.
+- MCP auto-connect is off until an admin turns it on under Settings → MCP login.
+- The gateway creates five new containers or tables at start (`guardrail-feedback`, `guardrail-finding-text`, `guardrail-test-cases`, `mcp-login-assertions`, `response-jobs`). On Cosmos DB with `COSMOS_AUTH=entra`, create them before the upgrade; `docker run --rm <image> cosmos-catalog` lists every container. MongoDB, PostgreSQL and Cosmos DB with a key need no step.
+- Before a rollback to chart 1.5.1 (cenodia 1.25.2): switch off or delete every guardrail policy that holds a decision check, and switch off the transcript check of the answer checks. An MCP server edited by cenodia 1.25 loses its guardrail resources and result masking; check them after a roll forward.
+
 ### Release notes: chart 1.5.1 (cenodia 1.25.2)
 
 - The default image tag is `v1.25.2`, a patch of 1.25.0. No chart value changed, so an existing values file renders the same except for the image tag. cenodia 1.25.1 has no images, so this chart skips it.
