@@ -609,6 +609,22 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.6.1 (cenodia 1.26.1)
+
+- The default image tag is `v1.26.1`. No chart value changed and no environment variable is required, so an existing values file renders the same except for the image tag.
+- New in cenodia 1.26.1:
+  - Claude Desktop and Cowork work with models other than Claude.
+  - Entra ID and Keycloak groups place people in cost centers, and members choose their primary cost center.
+  - Group names come from Microsoft Graph without a client secret.
+  - Signals (`X-Signal-*` headers) label requests for a cost report and the usage export.
+  - Deletes that would break a flow, an agent, an alias or a cost-center placement are refused with the names of what still uses the thing.
+- Member groups start empty, so nothing changes until a cost center lists a group. With Keycloak, a token without the `groups` claim then counts as "no groups" for that sync.
+- `AUTHORITATIVE_GROUP_ROLES=true` (set it under `gateway.extraEnv`) makes a Keycloak token without the `groups` claim also end roles that came from a group. It is off by default. Read the upgrade notes in the cenodia 1.26.1 changelog before turning it on, and pin at least one Owner by hand.
+- With the bundled PostgreSQL, the first start of cenodia 1.26.1 creates five indexes for signals with a plain `CREATE INDEX`. While they build, writes to `usage-records` and `mcp_usage` are blocked. If those tables are large, create the indexes by hand with `CREATE INDEX CONCURRENTLY` before the upgrade. MongoDB creates its indexes at start; Cosmos DB needs no step.
+- Creating a provider through the admin API no longer imports its models unless `PROVIDER_AUTO_DISCOVER_MODELS` is on. The dashboard wizard still imports them.
+- New webhooks need an id of 1–64 characters (`a-z`, `0-9`, `-`, `_`) and a `timeoutMs` from 1000 to 30000. Stored webhooks keep their id and timeout.
+- A rollback to chart 1.6.0 (cenodia 1.26.0) needs no step beforehand. cenodia 1.26.0 drops `acceptSignals` when it saves an MCP server, so set it again after rolling forward.
+
 ### Release notes: chart 1.6.0 (cenodia 1.26.0)
 
 - The default image tag is `v1.26.0`. No chart value changed and no environment variable is new, so an existing values file renders the same except for the image tag.
