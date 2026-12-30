@@ -611,6 +611,12 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.6.5 (cenodia 1.26.5)
+
+  - A flow branch the provider refused before its first content (for example a context overflow on one tier of an auto router) costs nothing: it is recorded as a failed hop at zero tokens and zero cost. Up to 1.26.4 it was booked at the prompt estimate. Records written before stay as they are.
+  - The companion's `cenodia mcp on` sees whether MCP clients are offered: `GET /api/v1/me/capabilities` answers a linked device's credential (it got 401 before). Unlinked devices and personal API keys stay refused.
+  - No values change. No stored type or migration changes; a rollback to chart 1.6.4 is safe.
+
 ### Release notes: chart 1.6.4 (cenodia 1.26.4)
 
 - The default image tag is `v1.26.4`. No chart value changed and no environment variable is new, so an existing values file renders the same except for the image tag.
