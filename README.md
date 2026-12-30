@@ -353,6 +353,8 @@ gateway:
 | `GUARDRAILS_STREAM_SECTION_BYTES`, `GUARDRAILS_STREAM_CHECK_TIMEOUT_MS` | Section size (`256` to `65536`, default `2048`) and the bound of one remote check (`100` to `60000`, default `5000`) of a streamed answer a guardrail policy holds back. A value outside the range stops the gateway at start. |
 | `GEMINI_CLI_SETUPS_ENABLED` | cenodia 1.25+: `true` lets admins create Gemini CLI tool setups. Unset (default), they are not offered. cenodia 1.24 cannot read a stored Gemini CLI setup, so set it only where no rollback to 1.24 is planned. |
 
+**New in cenodia 1.26.3:** `PRICE_MISS_REPORTING` is on by default. The gateway reports the enabled models it cannot price from the price catalogue (provider and model names, no prompts, user or usage data), signed in with its licence, at most once a day per model and pod. `false`, `off`, `0` or `no` turns the report off. Without a route to the catalogue the report fails and is only logged.
+
 What each variable does, and the settings that live in a `config.yaml` (`CONFIG_FILE`, mounted with `gateway.extraVolumes`), is described in the gateway documentation, starting at [Konfiguration](https://docs.cenodia.io/de/betrieb/konfiguration/) (in German). Do not repeat a variable from the table in `gateway.env`: the pod would then carry it twice. Change the value it comes from instead.
 
 ## Database
@@ -608,6 +610,20 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - The Keycloak realm is imported only on the first start; later values changes do not alter it.
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
+
+### Release notes: chart 1.6.3 (cenodia 1.26.3)
+
+- The default image tag is `v1.26.3`. No chart value changed. One optional environment variable is new, `PRICE_MISS_REPORTING` (see "Gateway settings"); an existing values file renders the same except for the image tag.
+- Upgrade note: a tenant whose display currency is not USD and that has no exchange rate set in Settings now sees its amounts at the automatic rate (operator pin, else the ECB rate). Up to 1.26.2 it saw dollar figures with its currency sign; for EUR the figures are now about 6 % lower. Every cap binds at the dollar amount it bound at before.
+- New in cenodia 1.26.3:
+  - The gateway reports the enabled models it cannot price to the price catalogue, so the gaps can be filled from the data.
+  - Catalogue rows priced per page fill the price of OCR models; Mistral Document AI was billed about 3000 times too low before. A price stored earlier is not corrected automatically: reload the prices of the OCR models under Costs.
+- Fixed in cenodia 1.26.3:
+  - The `developer` role of a GPT-6 system prompt (companyGPT 0.9.0 and later) reaches models that know only `system` (Mistral, Llama, other Azure AI Foundry deployments and similar) as `system`, so these calls no longer fail with 422.
+  - One exchange rate for display, enforcement and new entries.
+  - A new tenant no longer sees days before its first usage record as "not computed yet" in Insights.
+  - "My devices" also lists the devices an administrator linked to you, and shows which account you are signed in as. `cenodia logout` on a device installed with a fleet token ends its session instead of blocking the device.
+- No stored data changes and no migration runs. A rollback to chart 1.6.2 (cenodia 1.26.2) needs no step.
 
 ### Release notes: chart 1.6.2 (cenodia 1.26.2)
 
