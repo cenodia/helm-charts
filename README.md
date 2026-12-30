@@ -611,6 +611,18 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.6.4 (cenodia 1.26.4)
+
+- The default image tag is `v1.26.4`. No chart value changed and no environment variable is new, so an existing values file renders the same except for the image tag.
+- Upgrade notes:
+  - Recorded ElevenLabs text-to-speech costs go up. Up to 1.26.3 the gateway billed the credit figure ElevenLabs returns, which is lower than the character count (flash and turbo: about half), at the per-character price, so those models were billed about half too low. From 1.26.4 every request bills its characters at the model's price.
+  - A chat-typed model whose capability is only OCR (the way companyGPT registers Mistral Document AI) now serves `/v1/ocr` only. A chat request to it gets 403 `capability_not_allowed` instead of failing at the provider. A model with `chat,ocr` is unchanged.
+- Fixed in cenodia 1.26.4:
+  - A model limit on a provider that was deleted (for example by Terraform) says "Deleted provider" with a warning instead of showing the provider id. Deleting a provider names the cost centers whose model limit stops applying; the deletion is not refused.
+  - Catalogue prices per image, per minute and per hour (Azure Speech) apply, so those models no longer stay unpriced. An unpriced model is filled in the background; a price stored earlier is kept until it is reloaded.
+  - companyGPT's OCR models take their catalogue price per page.
+- No stored data changes and no migration runs. A rollback to chart 1.6.3 (cenodia 1.26.3) needs no step.
+
 ### Release notes: chart 1.6.3 (cenodia 1.26.3)
 
 - The default image tag is `v1.26.3`. No chart value changed. One optional environment variable is new, `PRICE_MISS_REPORTING` (see "Gateway settings"); an existing values file renders the same except for the image tag.
