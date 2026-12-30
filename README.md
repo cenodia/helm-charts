@@ -609,6 +609,14 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.6.2 (cenodia 1.26.2)
+
+- The default image tag is `v1.26.2`. No chart value changed and no environment variable is new, so an existing values file renders the same except for the image tag.
+- Fixed in cenodia 1.26.2:
+  - Mistral models on Azure AI Foundry no longer fail with 422 when a client sends `user` or another field Mistral does not accept. The gateway drops those fields for Mistral models, on Azure and on the Mistral provider, and renames `seed` to `random_seed` and `max_completion_tokens` to `max_tokens`.
+  - The flow builder's dialog for a new inbound webhook shows the signing secret with a copy button.
+- No stored data changes and no migration runs. A rollback to chart 1.6.1 (cenodia 1.26.1) needs no step.
+
 ### Release notes: chart 1.6.1 (cenodia 1.26.1)
 
 - The default image tag is `v1.26.1`. No chart value changed and no environment variable is required, so an existing values file renders the same except for the image tag.
