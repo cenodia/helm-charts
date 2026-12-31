@@ -611,6 +611,12 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.6.6 (cenodia 1.26.6)
+
+  - The Gemini CLI tool setup works with current Gemini CLI. Its download also holds `gemini-settings.json` with `{"security": {"auth": {"selectedType": "gemini-api-key"}}}`, to merge into `~/.gemini/settings.json`; without it Gemini CLI 0.74.1 stops with "Invalid auth method selected." once the gateway address is set. This applies only where `GEMINI_CLI_SETUPS_ENABLED` is set (`backend.env`). The companion's `cenodia run gemini` up to 1.0.1 needs the same entry by hand.
+  - A member range (`/api/v1/me/dashboard`, `/api/v1/me/analytics`, the companion's day and month views) never ends after now; a future end left out today's most recent records.
+  - No values change. No stored type or migration changes; a rollback to chart 1.6.5 is safe.
+
 ### Release notes: chart 1.6.5 (cenodia 1.26.5)
 
   - A flow branch the provider refused before its first content (for example a context overflow on one tier of an auto router) costs nothing: it is recorded as a failed hop at zero tokens and zero cost. Up to 1.26.4 it was booked at the prompt estimate. Records written before stay as they are.
