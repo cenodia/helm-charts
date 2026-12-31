@@ -613,7 +613,7 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 
 ### Release notes: chart 1.6.6 (cenodia 1.26.6)
 
-  - The Gemini CLI tool setup works with current Gemini CLI. Its download also holds `gemini-settings.json` with `{"security": {"auth": {"selectedType": "gemini-api-key"}}}`, to merge into `~/.gemini/settings.json`; without it Gemini CLI 0.74.1 stops with "Invalid auth method selected." once the gateway address is set. This applies only where `GEMINI_CLI_SETUPS_ENABLED` is set (`backend.env`). The companion's `cenodia run gemini` up to 1.0.1 needs the same entry by hand.
+  - The Gemini CLI tool setup works with current Gemini CLI. Its download also holds `gemini-settings.json` with `{"security": {"auth": {"selectedType": "gemini-api-key"}}}`, to merge into `~/.gemini/settings.json`; without it Gemini CLI 0.74.1 stops with "Invalid auth method selected." once the gateway address is set. This applies only where `GEMINI_CLI_SETUPS_ENABLED` is set (`gateway.env`). The companion's `cenodia run gemini` up to 1.0.1 needs the same entry by hand.
   - A member range (`/api/v1/me/dashboard`, `/api/v1/me/analytics`, the companion's day and month views) never ends after now; a future end left out today's most recent records.
   - No values change. No stored type or migration changes; a rollback to chart 1.6.5 is safe.
 
