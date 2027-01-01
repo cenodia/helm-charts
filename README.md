@@ -611,6 +611,16 @@ helm upgrade cenodia oci://ghcr.io/cenodia/charts/cenodia -n cenodia -f values.y
 - Changing `postgresql.image.tag` to another major version does not migrate the data directory. Dump and restore instead.
 - Roll back with `helm rollback cenodia -n cenodia` only to a version at or above the gateway's rollback floor.
 
+### Release notes: chart 1.7.0 (cenodia 1.27.0)
+
+  - **Breaking for scripts: a person starts an app only from an app profile.** Native Apps run from app profiles an admin maintains; saving a profile updates every app linked to it, capped by the person's access. `POST /api/v1/me/tool-setups` answers `409 app_profile_required`; apps come from `POST /api/v1/me/tool-setups/from-template/{id}`. Stored templates are the app profiles, own setups from before 1.27 keep working read-only, and the automatic "Latest" profile stays on unless an admin switches it off per tool. Nothing to migrate.
+  - Scoped system keys: `devices_read` (reduced device view with presence) and role keys that act with one tenant role (expiry mandatory, at most 365 days; never an LLM credential).
+  - Entra group names beside the group IDs in the role mappings and the cost-center permissions (needs the directory connection; the stored value stays the ID).
+  - MCP servers per LLM key (`allowedMcpServers`); members list theirs under `/api/v1/me/mcp-servers`.
+  - The device lists show when a device's sign-in ends, with a warning 7 days before.
+  - A model price set by hand (`pricingSource: manual`) is kept by price updates.
+  - No values change and no new environment variable. A rollback to chart 1.6.6 keeps running, with the limits the CHANGELOG of 1.27.0 lists: a role key is refused there, a `devices_read` key that 1.26.6 rewrites loses its function, `allowedMcpServers` is ignored, and an app that 1.26.6 rewrites loses its profile link.
+
 ### Release notes: chart 1.6.6 (cenodia 1.26.6)
 
   - The Gemini CLI tool setup works with current Gemini CLI. Its download also holds `gemini-settings.json` with `{"security": {"auth": {"selectedType": "gemini-api-key"}}}`, to merge into `~/.gemini/settings.json`; without it Gemini CLI 0.74.1 stops with "Invalid auth method selected." once the gateway address is set. This applies only where `GEMINI_CLI_SETUPS_ENABLED` is set (`gateway.env`). The entry applies to every Gemini CLI start of that user (`/auth` switches back). The companion's `cenodia run gemini` up to 1.0.1 needs the same entry by hand.
